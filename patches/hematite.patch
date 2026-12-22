@@ -303,6 +303,36 @@ index b1971b8b..f4228e1d 100644
        .filter((definition) => {
          if (seen.has(definition.id)) return false;
          seen.add(definition.id);
+diff --git a/apps/web/src/components/DiffPanelShell.tsx b/apps/web/src/components/DiffPanelShell.tsx
+index effdb04b..a004348b 100644
+--- a/apps/web/src/components/DiffPanelShell.tsx
++++ b/apps/web/src/components/DiffPanelShell.tsx
+@@ -23,8 +23,6 @@ export function DiffPanelShell(props: {
+   header: ReactNode;
+   children: ReactNode;
+ }) {
+-  const shouldUseDragRegion = isElectron && props.mode !== "sheet" && props.mode !== "embedded";
+-
+   return (
+     <div
+       className={cn(
+@@ -34,13 +32,9 @@ export function DiffPanelShell(props: {
+           : "w-full",
+       )}
+     >
+-      {shouldUseDragRegion ? (
+-        <div className={getDiffPanelHeaderRowClassName(props.mode)}>{props.header}</div>
+-      ) : (
+-        <div className={getDiffPanelHeaderRowClassName(props.mode)} data-surface-subheader>
+-          {props.header}
+-        </div>
+-      )}
++      <div className={getDiffPanelHeaderRowClassName(props.mode)} data-surface-subheader>
++        {props.header}
++      </div>
+       {props.children}
+     </div>
+   );
 diff --git a/apps/web/src/components/PersistentThreadTerminals.tsx b/apps/web/src/components/PersistentThreadTerminals.tsx
 index 3c8fbb8d..cd3137d7 100644
 --- a/apps/web/src/components/PersistentThreadTerminals.tsx
