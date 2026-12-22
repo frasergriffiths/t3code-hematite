@@ -10,12 +10,14 @@ Built for T3 Code `0.1.18-nightly.20261222.6614` (tag `v0.1.18-nightly.20261222.
 
 ## What it changes
 
+- **A more consistent UI, with quality-of-life clean-ups:** the theme standardises cards, headers, dialogs, sidebar spacing, focus behaviour, utility-page navigation, terminal placement and loading states across the app, and strips distracting motion except for the live-response shimmer and spinner. The goal is a calmer, more coherent shell rather than a reskin alone.
 - **Cursor 3.35 palette, one step darker:** outer canvas and sidebar `#070707`, cards and content `#0F0F0F`, text `#F5F5F5`, borders at `rgba(245, 245, 245, 0.07)`, using Cursor's translucent `#F5F5F5` overlay tiers for hover and selection.
 - **Crimson accent:** `#DC143C` fills, `#E54861` focus and text accent, `#BE123C` hover, white ink on fills.
-- **Cursor syntax colours:** mapped from Cursor's shipped VS Code theme through T3 Code's own importer.
+- **Exact Cursor syntax colours:** all 68 token roles the Highlights lexer can emit (comments, strings, regex, numbers, operators, keywords, functions, classes, built-in types, JSON keys, CSS selectors, Markdown and diff tokens) are mapped from Cursor 3.35.11's shipped `cursor-dark-color-theme.json` with its TextMate precedence. Alpha colours are flattened over Cursor's `#191919` editor background, and the syntax palette is left at Cursor's brightness instead of being darkened with the UI.
 - **Card layout:** the thread, right-hand panel surface and the Pull requests, Issues and Usage pages each sit in a `12px` rounded card with the same fill and border. The header stays on the outer canvas in one `40px` row, with `8px` gaps between cards and a `10px` outer frame.
-- **Quiet motion:** dialogs, menus, popovers, hovers and panel chrome switch instantly, and the sidebar disables its layout-motion layer so collapsing or expanding Working, Snoozed, Settled or a thread group never animates rows.
-- **Sidebar rhythm:** upstream tree geometry is kept intact. Single-line rows are `32px`, titles are `13px / 18px`, cards are padded once with an `8px` radius, group connector rails and folder indents stay aligned, and Working / Snoozed / Settled shelves remain pinned to the bottom when there is room. The sidebar collapse button is hidden while the sidebar is expanded; it appears as the expand button only when collapsed, and the top bar reserves the correct inset so the native traffic lights and expand button never overlap the breadcrumb.
+- **Quiet motion, with two useful exceptions:** dialogs, menus, popovers, hovers, panel chrome and the sidebar layout switch instantly. Collapsing or expanding Working, Snoozed, Settled or a thread group never animates rows. The live-response shimmer and loading spinners stay animated, and the responding indicator uses the Thinking Orbs spinner.
+- **Responding indicator:** while a response is in progress, the active working row shows a Thinking Orb with a rotating spinner verb drawn from 196 Claude Code-style verbs (brand words removed), plus the elapsed timer. The shimmer sweep over generating text is smoother and wider, and the composer's busy button uses the same orb.
+- **Sidebar rhythm:** upstream tree geometry is kept intact. Single-line rows are `32px`, titles are `13px / 18px`, cards are padded once with an `8px` radius, group connector rails and folder indents stay aligned, and Working / Snoozed / Settled shelves remain pinned to the bottom when there is room. Threads with an unsent draft use a subtle crimson tint instead of orange. The sidebar collapse button is hidden while the sidebar is expanded; it appears as the expand button only when collapsed, and the top bar reserves the correct inset so the native traffic lights and expand button never overlap the breadcrumb.
 - **Settled shelf drag and drop:** drag threads to reorder them inside Settled, drag them into or out of thread groups there, and drag them between Settled, Active and Pinned. Group membership uses T3's existing server command, so it syncs across devices; the settled order is saved per device in `localStorage` under `t3code:sidebar:settled-order:v1`.
 - **Right-hand panel only:** the bottom terminal drawer is removed completely: its top-bar toggle, mount, drawer component and persisted open state are gone. Terminals, project scripts, worktree-setup terminals, terminal-status clicks and the `terminal.toggle` shortcut all use the right-hand panel terminal surface. Terminal actions (split, new, close) live in the right-panel tab bar beside the layout controls, so the terminal output fills its card from the top edge with no floating bar covering it.
 - **Side chat fits the panel card:** the embedded chat's own card is flattened inside the right-panel surface so a side chat is one card with its header, messages and composer, not a card inside a card.
@@ -72,7 +74,7 @@ Select `t3code-src/apps/web/dist` in **View → Use Custom Frontend…**. For li
 
 | Path | Purpose |
 | --- | --- |
-| `patches/cursor-crimson.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (29 web/shared files, including the removed bottom terminal drawer) |
+| `patches/cursor-crimson.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (37 web/shared files, including the removed bottom terminal drawer and the new responding indicator) |
 | `install.sh` | Clone, patch, build and print the frontend folder |
 | `docs/screenshot.png` | Hero screenshot of the custom frontend |
 | `docs/screenshots/` | Additional screenshots: main chat, side-panel terminal, Files, Pull requests and Settings |
@@ -88,6 +90,10 @@ Select `t3code-src/apps/web/dist` in **View → Use Custom Frontend…**. For li
 - **Usage page layout:** `apps/web/src/components/usage/UsagePage.tsx`.
 - **Sidebar drag, settled order and motion:** `apps/web/src/components/Sidebar.tsx`, `Sidebar.logic.ts`, `Sidebar.motion.ts`.
 - **Side-panel terminal-only flow:** `apps/web/src/components/chat/useChatTerminalActions.ts`, `PanelLayoutControls.tsx`, `ThreadTerminalDrawer.tsx`, `PersistentThreadTerminals.tsx`.
+- **Responding orb and spinner verbs:** `apps/web/src/components/chat/RespondingIndicator.tsx` (uses `@yogesharc/thinking-orbs`), plus `TimelineWorkGroupRows.tsx` for the active working row and `ComposerPrimaryActions.tsx` for the busy button.
+- **Shimmer animation:** `apps/web/src/index.css` (`live-activity-focus` and `live-tool-shine`) and the animation allow-list in `CURSOR_CRIMSON_THEME.css`.
+- **Unsent draft tint:** `apps/web/src/components/sidebar/SidebarThreadRow.tsx` (`draftSurfaceClassName`, `draftPenClassName`).
+- **Exact Cursor syntax mapping:** `packages/shared/src/vscodeThemeImport.ts` (`SYNTAX_SCOPES`) and the generated `syntax.dark` object in `CURSOR_CRIMSON_THEME`.
 
 ## Updating
 
@@ -105,4 +111,6 @@ When T3 Code updates, check **About T3 Code**, start the patch branch from that 
 
 - Built on [T3 Code](https://github.com/pingdotgg/t3code) (MIT).
 - Colour reference: Cursor 3.35's shipped dark theme files.
+- Thinking Orb spinner: [Thinking Orbs](https://thinkingorbs.com) by Yogesh (MIT).
+- Spinner verb list adapted from [AlxAndrws: All 187 Claude Code Spinner Verbs](https://alxandrws.com/claude-code-spinner-words/), with brand names removed.
 - Patch and layout: Fraser Griffiths.
