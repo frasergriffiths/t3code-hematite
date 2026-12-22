@@ -1031,6 +1031,294 @@ index 60144750..bfa5bb96 100644
                                : null
                            }
                            activeGroup={outline?.active}
+diff --git a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts b/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
+index d4544bf4..290d73e1 100644
+--- a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
++++ b/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
+@@ -12,11 +12,14 @@ const state = vi.hoisted(() => ({
+   mode: "notifications",
+   inApp: false,
+   onlyWhenNeeded: false,
++  settledSoundEnabled: true,
++  settledSoundName: "chime" as "chime" | "alert" | "whoosh" | "click",
+   toast: vi.fn(),
+   closeToast: vi.fn(),
+   shells: null as unknown as { set: (id: string, value: unknown) => void },
+   navigate: vi.fn(),
+   sound: vi.fn(),
++  settledSoundPlay: vi.fn(),
+   unlock: vi.fn(),
+   badge: vi.fn(),
+   settingsListeners: new Set<() => void>(),
+@@ -90,6 +93,8 @@ vi.mock(import("../hooks/useSettings"), async (original) => ({
+     notificationMode: state.mode,
+     inAppNotificationsEnabled: state.inApp,
+     notificationsOnlyWhenNeeded: state.onlyWhenNeeded,
++    settledThreadSoundEnabled: state.settledSoundEnabled,
++    settledThreadSound: state.settledSoundName,
+     sidebarProjectGroupingMode: "repository",
+     sidebarProjectGroupingOverrides: {},
+   })) as never,
+@@ -97,6 +102,7 @@ vi.mock(import("../hooks/useSettings"), async (original) => ({
+ vi.mock(import("../threadNotifications"), async (original) => ({
+   ...(await original()),
+   playNotificationSound: state.sound,
++  playSettledThreadSound: state.settledSoundPlay,
+   unlockNotificationAudio: state.unlock,
+   setNotificationBadge: state.badge,
+ }));
+@@ -230,6 +236,8 @@ function setup() {
+   state.mode = "notifications";
+   state.inApp = false;
+   state.onlyWhenNeeded = false;
++  state.settledSoundEnabled = true;
++  state.settledSoundName = "chime";
+   state.settingsListeners.clear();
+   useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
+   stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
+@@ -553,3 +561,52 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
+   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+   expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
+ });
++
++it("plays the selected settled-thread sound once when a thread moves to Settled", async () => {
++  await using app = setup();
++  const threadState = (settledOverride: "settled" | null) => ({
++    status: "live",
++    snapshot: Option.some({
++      threads: [{ ...toV2ThreadShell(thread), settledOverride }],
++    }),
++  });
++  state.shells.set("one", threadState(null));
++  app.start();
++  expect(state.settledSoundPlay).not.toHaveBeenCalled();
++
++  state.settledSoundName = "whoosh";
++  state.shells.set("one", threadState("settled"));
++  await vi.waitFor(() =>
++    expect(state.settledSoundPlay).toHaveBeenCalledExactlyOnceWith("whoosh", expect.any(Function)),
++  );
++  state.shells.set("one", threadState("settled"));
++  expect(state.settledSoundPlay).toHaveBeenCalledTimes(1);
++});
++
++it("keeps settled-thread sounds quiet when turned off and follows the chosen sound", async () => {
++  await using app = setup();
++  const threadState = (settledOverride: "settled" | null) => ({
++    status: "live",
++    snapshot: Option.some({
++      threads: [{ ...toV2ThreadShell(thread), settledOverride }],
++    }),
++  });
++  state.shells.set("one", threadState("settled"));
++  app.start();
++  expect(state.settledSoundPlay).not.toHaveBeenCalled();
++
++  state.shells.set("one", threadState(null));
++  state.settledSoundEnabled = false;
++  app.changeSettings();
++  state.shells.set("one", threadState("settled"));
++  expect(state.settledSoundPlay).not.toHaveBeenCalled();
++
++  state.shells.set("one", threadState(null));
++  state.settledSoundEnabled = true;
++  state.settledSoundName = "click";
++  app.changeSettings();
++  state.shells.set("one", threadState("settled"));
++  await vi.waitFor(() =>
++    expect(state.settledSoundPlay).toHaveBeenCalledExactlyOnceWith("click", expect.any(Function)),
++  );
++});
+diff --git a/apps/web/src/components/ThreadNotificationCoordinator.logic.test.ts b/apps/web/src/components/ThreadNotificationCoordinator.logic.test.ts
+index d023ad32..3d9573e1 100644
+--- a/apps/web/src/components/ThreadNotificationCoordinator.logic.test.ts
++++ b/apps/web/src/components/ThreadNotificationCoordinator.logic.test.ts
+@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
+ 
+ import {
+   createThreadNotificationGate,
++  didThreadJustSettle,
+   isSnoozedForNotification,
+   RELEASED_COMPLETION_GRACE_MS,
+   type ThreadNotificationObservation,
+@@ -166,3 +167,22 @@ describe("isSnoozedForNotification", () => {
+     expect(isSnoozedForNotification(shell, completedAt, now)).toBe(expected);
+   });
+ });
++
++describe("didThreadJustSettle", () => {
++  const active = { settled: false, archived: false };
++  const settled = { settled: true, archived: false };
++
++  it("fires only when an observed thread moves into the Settled shelf", () => {
++    expect(didThreadJustSettle(active, settled, { reconnecting: false })).toBe(true);
++    expect(didThreadJustSettle(settled, settled, { reconnecting: false })).toBe(false);
++    expect(didThreadJustSettle(settled, active, { reconnecting: false })).toBe(false);
++    expect(didThreadJustSettle(undefined, settled, { reconnecting: false })).toBe(false);
++  });
++
++  it("stays quiet for reconnects and archived threads", () => {
++    expect(didThreadJustSettle(active, settled, { reconnecting: true })).toBe(false);
++    expect(
++      didThreadJustSettle(active, { settled: true, archived: true }, { reconnecting: false }),
++    ).toBe(false);
++  });
++});
+diff --git a/apps/web/src/components/ThreadNotificationCoordinator.logic.ts b/apps/web/src/components/ThreadNotificationCoordinator.logic.ts
+index 057d976a..3e974eb4 100644
+--- a/apps/web/src/components/ThreadNotificationCoordinator.logic.ts
++++ b/apps/web/src/components/ThreadNotificationCoordinator.logic.ts
+@@ -5,6 +5,23 @@ import {
+ 
+ export type ThreadNotificationKind = "input" | "completion";
+ 
++export interface ThreadSettlementObservation {
++  /** The thread sits in the Settled shelf. */
++  readonly settled: boolean;
++  readonly archived: boolean;
++}
++
++/** A visible thread that moved into the Settled shelf while this client was observing it. */
++export function didThreadJustSettle(
++  prior: ThreadSettlementObservation | undefined,
++  next: ThreadSettlementObservation,
++  options: { readonly reconnecting: boolean },
++): boolean {
++  return (
++    !options.reconnecting && prior !== undefined && !prior.settled && next.settled && !next.archived
++  );
++}
++
+ export interface ThreadNotificationObservation {
+   /** Status and request key, or status and run without a request, while the thread needs attention. */
+   readonly attention: string | null;
+diff --git a/apps/web/src/components/ThreadNotificationCoordinator.tsx b/apps/web/src/components/ThreadNotificationCoordinator.tsx
+index 284ef729..332a8232 100644
+--- a/apps/web/src/components/ThreadNotificationCoordinator.tsx
++++ b/apps/web/src/components/ThreadNotificationCoordinator.tsx
+@@ -30,6 +30,7 @@ import {
+   hasDesktopNotifications,
+   hasNotificationSound,
+   playNotificationSound,
++  playSettledThreadSound,
+   setNotificationBadge,
+   threadNotificationTag,
+   unlockNotificationAudio,
+@@ -41,6 +42,7 @@ import {
+ } from "@t3tools/client-runtime/state/thread-status";
+ import {
+   createThreadNotificationGate,
++  didThreadJustSettle,
+   isSnoozedForNotification,
+   type ThreadNotificationKind,
+   type ThreadNotificationObservation,
+@@ -333,7 +335,37 @@ export function startThreadNotifications(
+         next.set(rawThread.id, prior);
+         continue;
+       }
++      const threadJustSettled = didThreadJustSettle(
++        prior
++          ? {
++              settled: prior.raw.settledOverride === "settled",
++              archived: prior.raw.archivedAt !== null,
++            }
++          : undefined,
++        {
++          settled: rawThread.settledOverride === "settled",
++          archived: rawThread.archivedAt !== null,
++        },
++        { reconnecting: entry.reconnecting },
++      );
+       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
++      if (
++        threadJustSettled &&
++        inProjectScope(environmentId, thread) &&
++        !registry
++          .get(environmentThreadShells.hiddenThreadKeysAtom)
++          .has(threadKey({ environmentId, threadId: thread.id }))
++      ) {
++        const { settledThreadSoundEnabled, settledThreadSound } = getClientSettings();
++        if (settledThreadSoundEnabled) {
++          void playSettledThreadSound(settledThreadSound, () => {
++            const current = getClientSettings();
++            return (
++              current.settledThreadSoundEnabled && current.settledThreadSound === settledThreadSound
++            );
++          });
++        }
++      }
+       let status = resolveThreadListStatus(thread);
+       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
+       const needsAttention =
+@@ -447,8 +479,10 @@ export function startThreadNotifications(
+   };
+ 
+   const syncEnvironments = () => {
+-    const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
+-    const enabled = notificationMode !== "off" || inAppNotificationsEnabled;
++    const { notificationMode, inAppNotificationsEnabled, settledThreadSoundEnabled } =
++      getClientSettings();
++    const enabled =
++      notificationMode !== "off" || inAppNotificationsEnabled || settledThreadSoundEnabled;
+     if (!enabled) closeToasts(() => true);
+     const environmentIds = enabled ? registry.get(environmentSummaries.environmentIdsAtom) : [];
+     const activeIds = new Set(environmentIds);
+@@ -493,17 +527,33 @@ export function startThreadNotifications(
+         clearPending();
+       });
+     }
+-    if (hasNotificationSound(nextMode)) {
++    stopModeListeners = () => {
++      for (const stop of stops) stop();
++    };
++  };
++
++  // Sound access is shared by thread alert sounds and settled-thread sounds.
++  let appliedSoundAccess = false;
++  let stopSoundListeners = () => {};
++  const applySoundAccess = () => {
++    const settings = getClientSettings();
++    const nextSoundAccess =
++      hasNotificationSound(settings.notificationMode) || settings.settledThreadSoundEnabled;
++    if (nextSoundAccess === appliedSoundAccess) return;
++    appliedSoundAccess = nextSoundAccess;
++    stopSoundListeners();
++    const stops: Array<() => void> = [];
++    if (nextSoundAccess) {
+       // Electron's default autoplay policy needs no gesture, unlike browsers.
+       if (window.desktopBridge) unlockNotificationAudio();
+       document.addEventListener("pointerdown", unlockNotificationAudio);
+       document.addEventListener("keydown", unlockNotificationAudio);
+-      stops.push(() => {
+-        document.removeEventListener("pointerdown", unlockNotificationAudio);
+-        document.removeEventListener("keydown", unlockNotificationAudio);
+-      });
++      stops.push(
++        () => document.removeEventListener("pointerdown", unlockNotificationAudio),
++        () => document.removeEventListener("keydown", unlockNotificationAudio),
++      );
+     }
+-    stopModeListeners = () => {
++    stopSoundListeners = () => {
+       for (const stop of stops) stop();
+     };
+   };
+@@ -538,6 +588,7 @@ export function startThreadNotifications(
+   const onSettings = () => {
+     syncProjectScope();
+     applyMode();
++    applySoundAccess();
+     syncEnvironments();
+   };
+   const unsubscribeSettings = subscribeClientSettings(onSettings);
+@@ -566,6 +617,7 @@ export function startThreadNotifications(
+     for (const entry of watched.values()) entry.unsubscribe();
+     watched.clear();
+     stopModeListeners();
++    stopSoundListeners();
+     closeToasts(() => true);
+   };
+ }
 diff --git a/apps/web/src/components/ThreadTerminalDrawer.tsx b/apps/web/src/components/ThreadTerminalDrawer.tsx
 index 459e4418..7fe550f7 100644
 --- a/apps/web/src/components/ThreadTerminalDrawer.tsx
@@ -2026,6 +2314,156 @@ index 15ebc1d5..54c6ef5b 100644
        </DialogPopup>
      </Dialog>
    );
+diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
+index 8d3f8773..90d13b6d 100644
+--- a/apps/web/src/components/settings/SettingsPanels.tsx
++++ b/apps/web/src/components/settings/SettingsPanels.tsx
+@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ 
+ import { useAtomValue } from "@effect/atom-react";
+ import { NotificationSettings } from "./NotificationSettings";
++import { SettledThreadSoundSettings } from "./SettledThreadSoundSettings";
+ import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
+ import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+ import {
+@@ -527,6 +528,10 @@ export function useSettingsRestore(onRestored?: () => void) {
+     ...(settings.notificationMode !== DEFAULT_UNIFIED_SETTINGS.notificationMode
+       ? [gt`Thread notifications`]
+       : []),
++    ...(settings.settledThreadSoundEnabled !== DEFAULT_UNIFIED_SETTINGS.settledThreadSoundEnabled ||
++    settings.settledThreadSound !== DEFAULT_UNIFIED_SETTINGS.settledThreadSound
++      ? [gt`Settled thread sound`]
++      : []),
+     ...(settings.notificationsOnlyWhenNeeded !==
+     DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded
+       ? [gt`Only when a thread needs you`]
+@@ -733,6 +738,8 @@ export function useSettingsRestore(onRestored?: () => void) {
+       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
+       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
+       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
++      settledThreadSoundEnabled: DEFAULT_UNIFIED_SETTINGS.settledThreadSoundEnabled,
++      settledThreadSound: DEFAULT_UNIFIED_SETTINGS.settledThreadSound,
+       hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
+       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
+       notificationsOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded,
+@@ -889,6 +896,7 @@ export function GeneralSettingsPanel() {
+     <SettingsPageContainer>
+       <SettingsSection id="notifications" title={gt`Notifications`}>
+         <NotificationSettings />
++        <SettledThreadSoundSettings />
+         <SettingsRow
+           {...setting("notifications-only-when-needed")}
+           description={<T>Approvals, questions and failures. Finished turns stay quiet.</T>}
+diff --git a/apps/web/src/components/settings/SettledThreadSoundSettings.tsx b/apps/web/src/components/settings/SettledThreadSoundSettings.tsx
+new file mode 100644
+index 00000000..a0bd1499
+--- /dev/null
++++ b/apps/web/src/components/settings/SettledThreadSoundSettings.tsx
+@@ -0,0 +1,104 @@
++import type { ClientSettingsPatch, SettledThreadSound } from "@t3tools/contracts";
++import { PlayIcon } from "lucide-react";
++import { T, useGT, useMessages } from "gt-react";
++
++import {
++  playSettledThreadSound,
++  SETTLED_THREAD_SOUND_LABELS,
++  unlockNotificationAudio,
++} from "../../threadNotifications";
++import { Menu, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
++import { SelectButton } from "../ui/select";
++import { SettingsRow } from "./settingsLayout";
++import { useSearchableSetting } from "./settingsSearch";
++import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
++
++const SOUND_OPTIONS: readonly SettledThreadSound[] = ["chime", "alert", "whoosh", "click"];
++const soundOptionRowClassName = "grid grid-cols-[1fr_auto]";
++
++type SettledThreadSoundSelection = SettledThreadSound | "off";
++
++function settledThreadSoundPatch(selection: SettledThreadSoundSelection): ClientSettingsPatch {
++  return selection === "off"
++    ? { settledThreadSoundEnabled: false }
++    : { settledThreadSoundEnabled: true, settledThreadSound: selection };
++}
++
++export function SettledThreadSoundSettings() {
++  const setting = useSearchableSetting();
++  const gt = useGT();
++  const m = useMessages();
++  const settings = useScopedSettings((current) => ({
++    enabled: current.settledThreadSoundEnabled,
++    sound: current.settledThreadSound,
++  }));
++  const updateSettings = useUpdateScopedSettings();
++  const selection: SettledThreadSoundSelection = settings.enabled ? settings.sound : "off";
++  const offLabel = gt({ context: "settled thread sound turned off" })`Off`;
++  const selectionName = selection === "off" ? offLabel : m(SETTLED_THREAD_SOUND_LABELS[selection]);
++
++  const preview = (sound: SettledThreadSound) => {
++    unlockNotificationAudio();
++    void playSettledThreadSound(sound, () => true);
++  };
++
++  return (
++    <SettingsRow
++      {...setting("settled-thread-sound")}
++      description={gt`Play a sound when a thread settles, including automatic settlement.`}
++      control={
++        <Menu>
++          <MenuTrigger
++            aria-label={gt`Settled thread sound: ${{ sound: selectionName }}`}
++            render={<SelectButton size="sm" />}
++            className="w-auto min-w-0"
++          >
++            {selection === "off" ? (
++              offLabel
++            ) : selection === "chime" ? (
++              <T>
++                Chime <span className="text-muted-foreground">(Default)</span>
++              </T>
++            ) : (
++              m(SETTLED_THREAD_SOUND_LABELS[selection])
++            )}
++          </MenuTrigger>
++          <MenuPopup align="end">
++            <MenuRadioGroup
++              onValueChange={(value) => {
++                const next = value as SettledThreadSoundSelection;
++                updateSettings(settledThreadSoundPatch(next));
++                if (next !== "off") preview(next);
++              }}
++              value={selection}
++            >
++              <MenuRadioItem closeOnClick value="off">
++                {offLabel}
++              </MenuRadioItem>
++              {SOUND_OPTIONS.map((sound) => (
++                <div className={soundOptionRowClassName} key={sound}>
++                  <MenuRadioItem closeOnClick value={sound}>
++                    {sound === "chime" ? (
++                      <T>
++                        Chime <span className="text-muted-foreground">(Default)</span>
++                      </T>
++                    ) : (
++                      m(SETTLED_THREAD_SOUND_LABELS[sound])
++                    )}
++                  </MenuRadioItem>
++                  <MenuItem
++                    aria-label={gt`Play ${{ sound: m(SETTLED_THREAD_SOUND_LABELS[sound]) }}`}
++                    closeOnClick={false}
++                    onClick={() => preview(sound)}
++                  >
++                    <PlayIcon />
++                  </MenuItem>
++                </div>
++              ))}
++            </MenuRadioGroup>
++          </MenuPopup>
++        </Menu>
++      }
++    />
++  );
++}
 diff --git a/apps/web/src/components/settings/ThemeImportDialog.tsx b/apps/web/src/components/settings/ThemeImportDialog.tsx
 index 11ae1c19..cb061c0f 100644
 --- a/apps/web/src/components/settings/ThemeImportDialog.tsx
@@ -2317,6 +2755,23 @@ index 192817c0..96ac8992 100644
    GROVE_THEME,
    OCEAN_THEME,
    EMBER_THEME,
+diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
+index 3e8fe62c..86debec7 100644
+--- a/apps/web/src/components/settings/settingsSearch.ts
++++ b/apps/web/src/components/settings/settingsSearch.ts
+@@ -880,6 +880,12 @@ const SETTINGS_SEARCH_ITEMS = [
+     to: "/settings/general",
+     searchTerms: [msg("notification sound alert completion input approval desktop")],
+   },
++  {
++    id: "settled-thread-sound",
++    title: msg("Settled thread sound"),
++    to: "/settings/general",
++    searchTerms: [msg("notification sound alert settled completed done auto settle finish quiet")],
++  },
+   {
+     id: "notifications-only-when-needed",
+     title: msg("Only when a thread needs you"),
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
 index a98b2330..b028d4b4 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
@@ -3170,6 +3625,173 @@ index 29901a9e..173c553f 100644
      null
    );
  }
+diff --git a/apps/web/src/threadNotifications.test.ts b/apps/web/src/threadNotifications.test.ts
+index 47772d61..1f7080a8 100644
+--- a/apps/web/src/threadNotifications.test.ts
++++ b/apps/web/src/threadNotifications.test.ts
+@@ -49,13 +49,25 @@ afterEach(() => {
+ });
+ 
+ describe("playNotificationSound", () => {
+-  it("preloads both sounds on unlock and reuses them for playback", async () => {
++  it("preloads every sound on unlock and reuses them for playback", async () => {
+     const { unlockNotificationAudio, playNotificationSound } = await loadUnlocked();
+-    expect(fetch).toHaveBeenCalledTimes(2);
++    expect(fetch).toHaveBeenCalledTimes(4);
+     unlockNotificationAudio();
+     await playNotificationSound("completion", () => true);
+     await playNotificationSound("input", () => true);
+-    expect(fetch).toHaveBeenCalledTimes(2);
++    expect(fetch).toHaveBeenCalledTimes(4);
+     expect(audio.started).toBe(2);
+   });
++
++  it("plays each selectable settled-thread sound", async () => {
++    const { unlockNotificationAudio, playSettledThreadSound } = await loadUnlocked();
++    unlockNotificationAudio();
++    const sounds = ["chime", "alert", "whoosh", "click"] as const;
++    for (const [index, sound] of sounds.entries()) {
++      audio.currentTime = index;
++      await playSettledThreadSound(sound, () => true);
++    }
++    expect(audio.started).toBe(4);
++    expect(fetch).toHaveBeenCalledTimes(4);
++  });
+ });
+diff --git a/apps/web/src/threadNotifications.ts b/apps/web/src/threadNotifications.ts
+index d78c1453..76a77903 100644
+--- a/apps/web/src/threadNotifications.ts
++++ b/apps/web/src/threadNotifications.ts
+@@ -1,9 +1,11 @@
+ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+-import type { ClientSettings } from "@t3tools/contracts/settings";
++import type { ClientSettings, SettledThreadSound } from "@t3tools/contracts/settings";
+ import { msg, type Msg } from "gt-react";
+ 
+ import completionUrl from "./assets/notification-completion.mp3";
+ import inputUrl from "./assets/notification-input.mp3";
++import snapShotClickUrl from "./assets/snap-shot-click.mp3?url";
++import snapShotWhooshUrl from "./assets/snap-shot-whoosh.mp3?url";
+ 
+ type NotificationMode = ClientSettings["notificationMode"];
+ export const NOTIFICATION_MODE_LABELS = {
+@@ -21,6 +23,26 @@ export function hasDesktopNotifications(mode: NotificationMode) {
+   return mode === "notifications" || mode === "notifications-and-sound";
+ }
+ 
++export const SETTLED_THREAD_SOUND_LABELS = {
++  chime: msg("Chime"),
++  alert: msg("Alert"),
++  whoosh: msg("Whoosh"),
++  click: msg("Click"),
++} satisfies Record<SettledThreadSound, string | Msg>;
++
++const SETTLED_THREAD_SOUND_URLS: Record<SettledThreadSound, string> = {
++  chime: completionUrl,
++  alert: inputUrl,
++  whoosh: snapShotWhooshUrl,
++  click: snapShotClickUrl,
++};
++const NOTIFICATION_SOUND_URLS = [
++  completionUrl,
++  inputUrl,
++  snapShotWhooshUrl,
++  snapShotClickUrl,
++] as const;
++
+ const TAG_HASH_OFFSET_BASIS = 0xcbf29ce484222325n;
+ const TAG_HASH_PRIME = 0x100000001b3n;
+ const TAG_HASH_MASK = 0xffffffffffffffffn;
+@@ -110,22 +132,18 @@ export function unlockNotificationAudio() {
+   void audioContext.resume().catch(() => undefined);
+   if (!firstUnlock) return;
+   // Fetch and decode during interaction so the first alert is ready when the thread finishes.
+-  for (const url of [completionUrl, inputUrl]) {
++  for (const url of NOTIFICATION_SOUND_URLS) {
+     void loadNotificationBuffer(audioContext, url).catch(() => undefined);
+   }
+ }
+ 
+-export async function playNotificationSound(
+-  kind: "completion" | "input",
+-  shouldPlay: () => boolean,
+-) {
++async function playSoundUrl(url: string, shouldPlay: () => boolean) {
+   if (!audioContext || audioContext.state !== "running") return;
+   const context = audioContext;
+-  const url = kind === "completion" ? completionUrl : inputUrl;
+   try {
+     const decoded = await loadNotificationBuffer(context, url);
+     if (!shouldPlay() || context.state !== "running") return;
+-    // Coalesce same-sound bursts after decode to avoid clipping; input and completion alerts keep separate slots.
++    // Coalesce same-sound bursts after decode to avoid clipping; each sound keeps its own slot.
+     if (context.currentTime < (playingUntil.get(url) ?? 0)) return;
+     const source = context.createBufferSource();
+     source.buffer = decoded;
+@@ -136,3 +154,14 @@ export async function playNotificationSound(
+     // A failed load is retried on the next alert.
+   }
+ }
++
++export async function playNotificationSound(
++  kind: "completion" | "input",
++  shouldPlay: () => boolean,
++) {
++  await playSoundUrl(kind === "completion" ? completionUrl : inputUrl, shouldPlay);
++}
++
++export async function playSettledThreadSound(sound: SettledThreadSound, shouldPlay: () => boolean) {
++  await playSoundUrl(SETTLED_THREAD_SOUND_URLS[sound], shouldPlay);
++}
+diff --git a/packages/contracts/src/settings.test.ts b/packages/contracts/src/settings.test.ts
+index d5b7f299..012931cb 100644
+--- a/packages/contracts/src/settings.test.ts
++++ b/packages/contracts/src/settings.test.ts
+@@ -184,6 +184,18 @@ describe("ClientSettings quit confirmation", () => {
+   });
+ });
+ 
++describe("ClientSettings settled thread sound", () => {
++  it("defaults on with the chime and keeps saved choices", () => {
++    expect(decodeClientSettings({})).toMatchObject({
++      settledThreadSoundEnabled: true,
++      settledThreadSound: "chime",
++    });
++    expect(
++      decodeClientSettings({ settledThreadSoundEnabled: false, settledThreadSound: "whoosh" }),
++    ).toMatchObject({ settledThreadSoundEnabled: false, settledThreadSound: "whoosh" });
++  });
++});
++
+ describe("provider enabled defaults", () => {
+   it("resolves instance enabled state with explicit false winning", () => {
+     const cursor = ProviderDriverKind.make("cursor");
+diff --git a/packages/contracts/src/settings.ts b/packages/contracts/src/settings.ts
+index 1c42f997..93ea7f8a 100644
+--- a/packages/contracts/src/settings.ts
++++ b/packages/contracts/src/settings.ts
+@@ -296,6 +296,10 @@ export const NotificationMode = Schema.Literals([
+ ]);
+ export type NotificationMode = typeof NotificationMode.Type;
+ 
++export const SettledThreadSound = Schema.Literals(["chime", "alert", "whoosh", "click"]);
++export type SettledThreadSound = typeof SettledThreadSound.Type;
++const DEFAULT_SETTLED_THREAD_SOUND: SettledThreadSound = "chime";
++
+ export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
+ export type QuitConfirmationMode = typeof QuitConfirmationMode.Type;
+ const DEFAULT_QUIT_CONFIRMATION_MODE: QuitConfirmationMode = "hold";
+@@ -436,6 +440,10 @@ export const ClientSettingsSchema = Schema.Struct({
+   notificationMode: NotificationMode.pipe(
+     Schema.withDecodingDefault(Effect.succeed("off" as const)),
+   ),
++  settledThreadSoundEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
++  settledThreadSound: SettledThreadSound.pipe(
++    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SETTLED_THREAD_SOUND)),
++  ),
+   hostRequestNotificationsEnabled: Schema.Boolean.pipe(
+     Schema.withDecodingDefault(Effect.succeed(true)),
+   ),
 diff --git a/packages/shared/src/themePalettes.ts b/packages/shared/src/themePalettes.ts
 index 294ac06e..eeb2c5f1 100644
 --- a/packages/shared/src/themePalettes.ts

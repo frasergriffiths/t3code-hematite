@@ -17,6 +17,9 @@ if [ -d "$SRC/.git" ]; then
   if git -C "$SRC" apply --reverse --check "$PATCH" >/dev/null 2>&1; then
     echo "Patch already applied."
   else
+    echo "Resetting checkout to $TAG and applying patch"
+    git -C "$SRC" checkout --force --detach "$TAG"
+    git -C "$SRC" clean -fd
     git -C "$SRC" apply "$PATCH"
   fi
 else
