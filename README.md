@@ -17,12 +17,21 @@ Built for T3 Code `0.1.18-nightly.20261222.6614` (tag `v0.1.18-nightly.20261222.
 - **Quiet motion:** dialogs, menus, popovers, hovers and panel chrome switch instantly, and the sidebar disables its layout-motion layer so collapsing or expanding Working, Snoozed, Settled or a thread group never animates rows.
 - **Sidebar rhythm:** upstream tree geometry is kept intact. Single-line rows are `32px`, titles are `13px / 18px`, cards are padded once with an `8px` radius, group connector rails and folder indents stay aligned, and Working / Snoozed / Settled shelves remain pinned to the bottom when there is room. The sidebar collapse button is hidden while the sidebar is expanded; it appears as the expand button only when collapsed, and the top bar reserves the correct inset so the native traffic lights and expand button never overlap the breadcrumb.
 - **Settled shelf drag and drop:** drag threads to reorder them inside Settled, drag them into or out of thread groups there, and drag them between Settled, Active and Pinned. Group membership uses T3's existing server command, so it syncs across devices; the settled order is saved per device in `localStorage` under `t3code:sidebar:settled-order:v1`.
-- **Right-hand panel only:** the bottom terminal drawer is removed completely: its top-bar toggle, mount, drawer component and persisted open state are gone. Terminals, project scripts, worktree-setup terminals, terminal-status clicks and the `terminal.toggle` shortcut all use the right-hand panel terminal surface. The side-panel terminal reserves a top strip so its floating action buttons no longer cover the first terminal line.
+- **Right-hand panel only:** the bottom terminal drawer is removed completely: its top-bar toggle, mount, drawer component and persisted open state are gone. Terminals, project scripts, worktree-setup terminals, terminal-status clicks and the `terminal.toggle` shortcut all use the right-hand panel terminal surface. Terminal actions (split, new, close) live in the right-panel tab bar beside the layout controls, so the terminal output fills its card from the top edge with no floating bar covering it.
 - **Side chat fits the panel card:** the embedded chat's own card is flattened inside the right-panel surface so a side chat is one card with its header, messages and composer, not a card inside a card.
+- **Usage page:** the content column uses the same expanded width as Pull requests and Issues, so the filters, totals, charts, breakdown and header line up instead of floating in a narrow centred column. Switching periods or refreshing keeps the previous numbers opaque while the next summary loads, the period controls reserve their slot on Limits, and metric tabs no longer jump when switching between Cost, Tokens and Limits. On narrow layouts the filters and compact selects sit cleanly on their own rows.
+- **No focus rings, neutral file-tree states:** focus rings and outlines are removed from inputs, buttons, menus and focus-within wrappers across the app, so the sidebar search, Pull requests search, Settings search and dialogs all behave the same. File and diff trees use the neutral sidebar row tints for hover/selection instead of Pierre's default blue accent.
 - **Utility pages:** no sidebar "Back" button on Pull requests, Issues or Usage. The sidebar footer keeps its icons and highlights the active route instead. Issues are hidden by default; restore them any time in **Settings → General → Navigation entries**.
-- **Usage as a full page** with a responsive toolbar: filters sit on their own row when narrow, compact period/metric selects and refresh sit below; wide layouts stay on one row. Provider colours for OpenCode, Pi and Muse Code were moved off blue/teal so no cool accents remain on the page. Usage opens as a real page instead of a modal.
 - **Unified dialog footers:** every dialog footer is a lighter `#1B1B1B` action band with a top hairline and matching bottom radius, including dialogs that previously had no footer (`Add a theme`, `Add Environment`).
 - **Consistent input states:** pressed toggles and segmented controls share the crimson fill, disabled controls keep default cursors, and every pressable control uses `cursor: pointer`.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Main chat and sidebar](docs/screenshots/main.png) | ![Side-panel terminal with actions in the tab bar](docs/screenshots/terminal.png) |
+| ![Files panel with neutral hover and selection](docs/screenshots/files.png) | ![Pull requests page without focus rings](docs/screenshots/pull-requests.png) |
+| ![Settings dialog](docs/screenshots/settings.png) | ![Side chat inside the right panel card](docs/screenshot.png) |
 
 ## Install
 
@@ -63,9 +72,10 @@ Select `t3code-src/apps/web/dist` in **View → Use Custom Frontend…**. For li
 
 | Path | Purpose |
 | --- | --- |
-| `patches/cursor-crimson.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (27 web/shared files, including the removed bottom terminal drawer) |
+| `patches/cursor-crimson.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (29 web/shared files, including the removed bottom terminal drawer) |
 | `install.sh` | Clone, patch, build and print the frontend folder |
-| `docs/screenshot.png` | Screenshot of the custom frontend |
+| `docs/screenshot.png` | Hero screenshot of the custom frontend |
+| `docs/screenshots/` | Additional screenshots: main chat, side-panel terminal, Files, Pull requests and Settings |
 
 ## Where to customise
 

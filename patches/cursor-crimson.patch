@@ -558,6 +558,22 @@ diff --git a/apps/web/src/components/PersistentThreadTerminals.tsx b/apps/web/sr
  export interface PersistentThreadTerminalPanelProps {
    visible: boolean;
    threadRef: ScopedThreadRef;
+diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
+--- a/apps/web/src/components/RightPanelTabs.tsx
++++ b/apps/web/src/components/RightPanelTabs.tsx
+@@ -1974,6 +1974,12 @@
+             </div>
+           ) : null}
+         </div>
++        {focusedSurface?.kind === "terminal" ? (
++          <div
++            className="flex shrink-0 items-center [-webkit-app-region:no-drag]"
++            data-right-panel-terminal-actions
++          />
++        ) : null}
+         {props.layoutControls}
+         {ownsDesktopTitleBar && !props.layoutControls ? (
+           <span aria-hidden className="hidden w-24 shrink-0 wco:block" />
 diff --git a/apps/web/src/components/Sidebar.logic.ts b/apps/web/src/components/Sidebar.logic.ts
 --- a/apps/web/src/components/Sidebar.logic.ts
 +++ b/apps/web/src/components/Sidebar.logic.ts
@@ -1010,15 +1026,166 @@ diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sideb
 diff --git a/apps/web/src/components/ThreadTerminalDrawer.tsx b/apps/web/src/components/ThreadTerminalDrawer.tsx
 --- a/apps/web/src/components/ThreadTerminalDrawer.tsx
 +++ b/apps/web/src/components/ThreadTerminalDrawer.tsx
-@@ -2202,7 +2202,7 @@
-         </FloatingTerminalToolbar>
-       )}
+@@ -50,6 +50,7 @@
+   useRef,
+   useState,
+ } from "react";
++import { createPortal } from "react-dom";
+ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+ import { Button } from "~/components/ui/button";
+ import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
+@@ -1799,6 +1800,7 @@
+     Schema.Boolean,
+   );
+   const drawerRef = useRef<HTMLElement | null>(null);
++  const [panelToolbarTarget, setPanelToolbarTarget] = useState<HTMLElement | null>(null);
+   const [drawerLayout, setDrawerLayout] = useState(() => readDrawerLayout(null));
+   const maxDrawerHeight = resolveTerminalDrawerMaxHeight({ ...drawerLayout, composerHeight });
+   const drawerHeight = clampDrawerHeight(height, maxDrawerHeight);
+@@ -2001,6 +2003,56 @@
+     });
+   };
  
--      <div className="min-h-0 w-full flex-1">
-+      <div className={cn("min-h-0 w-full flex-1", isPanel && !hasTerminalSidebar && "pt-9")}>
++  const floatingTerminalActions = (
++    <>
++      <TerminalActionButton
++        disabled={!canOperateTerminal}
++        className={`p-1 text-foreground/90 transition-colors ${
++          hasReachedSplitLimit
++            ? "cursor-not-allowed opacity-64 hover:bg-transparent"
++            : "hover:bg-accent"
++        }`}
++        onClick={onSplitTerminalAction}
++        label={splitTerminalActionLabel}
++      >
++        <SquareSplitHorizontal className="size-3.25" />
++      </TerminalActionButton>
++      <div className="h-4 w-px bg-border/80" />
++      <TerminalActionButton
++        disabled={!canOperateTerminal}
++        className={`p-1 text-foreground/90 transition-colors ${
++          hasReachedSplitLimit
++            ? "cursor-not-allowed opacity-64 hover:bg-transparent"
++            : "hover:bg-accent"
++        }`}
++        onClick={onSplitTerminalVerticalAction}
++        label={splitTerminalVerticalActionLabel}
++      >
++        <SquareSplitVertical className="size-3.25" />
++      </TerminalActionButton>
++      <div className="h-4 w-px bg-border/80" />
++      <TerminalActionButton
++        disabled={!canOperateTerminal}
++        className="p-1 text-foreground/90 transition-colors hover:bg-accent"
++        onClick={onNewTerminalAction}
++        label={newTerminalActionLabel}
++      >
++        <Plus className="size-3.25" />
++      </TerminalActionButton>
++      <div className="h-4 w-px bg-border/80" />
++      <TerminalActionButton
++        disabled={!canOperateTerminal}
++        className="p-1 text-foreground/90 transition-colors hover:bg-accent"
++        onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
++        label={closeTerminalActionLabel}
++      >
++        <Trash2 className="size-3.25" />
++      </TerminalActionButton>
++      {hideTerminalButton && <div className="h-4 w-px bg-border/80" />}
++      {hideTerminalButton}
++    </>
++  );
++
+   const handleResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+     if (event.button !== 0) return;
+     event.preventDefault();
+@@ -2105,6 +2157,19 @@
+     />
+   );
+ 
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- portals the toolbar into the panel tab bar slot once the drawer is mounted
++  useLayoutEffect(() => {
++    if (!isPanel || hasTerminalSidebar) {
++      // oxlint-disable-next-line react/set-state-in-effect -- clears the portal target when no floating toolbar renders
++      setPanelToolbarTarget(null);
++      return;
++    }
++    const root = drawerRef.current?.closest("[data-preview-panel-mode], [role='dialog']");
++    setPanelToolbarTarget(
++      root?.querySelector<HTMLElement>("[data-right-panel-terminal-actions]") ?? null,
++    );
++  }, [hasTerminalSidebar, isPanel]);
++
+   const drawerClassName = cn(
+     "relative flex min-w-0 flex-col overflow-hidden bg-background",
+     isPanel ? "h-full flex-1" : "z-45 shrink-0 border-t border-foreground/17",
+@@ -2152,55 +2217,17 @@
+     >
+       {resizeHandle}
+ 
+-      {!hasTerminalSidebar && (
+-        <FloatingTerminalToolbar>
+-          <TerminalActionButton
+-            disabled={!canOperateTerminal}
+-            className={`p-1 text-foreground/90 transition-colors ${
+-              hasReachedSplitLimit
+-                ? "cursor-not-allowed opacity-64 hover:bg-transparent"
+-                : "hover:bg-accent"
+-            }`}
+-            onClick={onSplitTerminalAction}
+-            label={splitTerminalActionLabel}
+-          >
+-            <SquareSplitHorizontal className="size-3.25" />
+-          </TerminalActionButton>
+-          <div className="h-4 w-px bg-border/80" />
+-          <TerminalActionButton
+-            disabled={!canOperateTerminal}
+-            className={`p-1 text-foreground/90 transition-colors ${
+-              hasReachedSplitLimit
+-                ? "cursor-not-allowed opacity-64 hover:bg-transparent"
+-                : "hover:bg-accent"
+-            }`}
+-            onClick={onSplitTerminalVerticalAction}
+-            label={splitTerminalVerticalActionLabel}
+-          >
+-            <SquareSplitVertical className="size-3.25" />
+-          </TerminalActionButton>
+-          <div className="h-4 w-px bg-border/80" />
+-          <TerminalActionButton
+-            disabled={!canOperateTerminal}
+-            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+-            onClick={onNewTerminalAction}
+-            label={newTerminalActionLabel}
+-          >
+-            <Plus className="size-3.25" />
+-          </TerminalActionButton>
+-          <div className="h-4 w-px bg-border/80" />
+-          <TerminalActionButton
+-            disabled={!canOperateTerminal}
+-            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+-            onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
+-            label={closeTerminalActionLabel}
+-          >
+-            <Trash2 className="size-3.25" />
+-          </TerminalActionButton>
+-          {hideTerminalButton && <div className="h-4 w-px bg-border/80" />}
+-          {hideTerminalButton}
+-        </FloatingTerminalToolbar>
+-      )}
++      {isPanel && !hasTerminalSidebar && panelToolbarTarget
++        ? createPortal(
++            <div className="flex h-6 items-center overflow-hidden rounded-md border border-border/70 bg-background shadow-xs">
++              {floatingTerminalActions}
++            </div>,
++            panelToolbarTarget,
++          )
++        : null}
++      {!isPanel && !hasTerminalSidebar ? (
++        <FloatingTerminalToolbar>{floatingTerminalActions}</FloatingTerminalToolbar>
++      ) : null}
+ 
+       <div className="min-h-0 w-full flex-1">
          <div
-           className={cn(
-             "flex h-full min-h-0 bg-(--terminal-background)",
 diff --git a/apps/web/src/components/chat/PanelLayoutControls.tsx b/apps/web/src/components/chat/PanelLayoutControls.tsx
 --- a/apps/web/src/components/chat/PanelLayoutControls.tsx
 +++ b/apps/web/src/components/chat/PanelLayoutControls.tsx
@@ -2233,7 +2400,23 @@ diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/componen
  import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
  import { UsageLimitsSection } from "./UsageLimits";
  import { UsagePriceOverrides } from "./UsagePriceOverrides";
-@@ -189,6 +190,7 @@
+@@ -137,10 +138,12 @@
+   refreshingUsage: boolean,
+   hiddenProviders: ReadonlySet<UsageProviderKind>,
+ ) {
+-  if (showingKept) {
+-    return { partial: true, everyProvider: true, providers: new Set<UsageProviderKind>() };
++  // Keep the previous window and manual refreshes fully opaque: swapping numbers in place is
++  // steadier than dimming the whole page or flashing skeletons while the new summary arrives.
++  if (showingKept || refreshingUsage) {
++    return { partial: false, everyProvider: false, providers: new Set<UsageProviderKind>() };
+   }
+-  const state = usageLoadingState(selectedEnvironments, refreshingUsage);
++  const state = usageLoadingState(selectedEnvironments, false);
+   const providers = new Set([...state.providers].filter((p) => !hiddenProviders.has(p)));
+   return {
+     partial: state.everyProvider || providers.size > 0,
+@@ -189,6 +192,7 @@
  }
  
  export function UsagePage() {
@@ -2241,7 +2424,7 @@ diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/componen
    const [preferences, setPreferences] = useState(readUsagePagePreferences);
    const keybindings = useAtomValue(primaryServerKeybindingsAtom);
    const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
-@@ -216,7 +218,6 @@
+@@ -216,7 +220,6 @@
    const [isRefreshing, setIsRefreshing] = useState(false);
    const [limitsNow, setLimitsNow] = useState(() => Date.now());
    const refreshingRef = useRef(false);
@@ -2249,7 +2432,7 @@ diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/componen
    const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
    const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
      useState<ReadonlySet<EnvironmentId> | null>(null);
-@@ -311,7 +312,7 @@
+@@ -311,7 +314,7 @@
      if (command === "usage.open") {
        event.preventDefault();
        event.stopPropagation();
@@ -2258,7 +2441,7 @@ diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/componen
        return;
      }
      const metricOption = METRIC_OPTIONS.find((option) => option.command === command);
-@@ -396,15 +397,9 @@
+@@ -396,15 +399,9 @@
    const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
    const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
    const topbarContent = (
@@ -2277,7 +2460,7 @@ diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/componen
            <UsageEnvironmentFilter
              environments={environments}
              selectedEnvironments={selectedEnvironments}
-@@ -417,21 +412,25 @@
+@@ -417,24 +414,36 @@
              contractMismatches={merged.contractMismatches}
              onOpenModelPrices={() => setPriceDialog({})}
            />
@@ -2290,9 +2473,18 @@ diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/componen
 -          />
 -        </WorkspaceBreadcrumbItem>
 -      </WorkspaceBreadcrumb>
+-      {!showingLimits ? (
+-        <span className="hidden min-w-0 truncate text-xs text-muted-foreground @7xl/usage-header:block">
+-          {windowLabel}
+-        </span>
+-      ) : null}
+-      <div className="ms-auto hidden shrink-0 items-center justify-end gap-2 @4xl/usage-header:flex">
+-        {/* Limits are always current, so they have no period. The period sits before the metric
+-            tabs so dropping it never moves them. */}
+-        {showingLimits ? null : (
 +        </div>
 +        <div className="flex min-w-0 items-center gap-2">
-+          <span aria-hidden="true" className="text-icon-muted">
++          <span aria-hidden="true" className="hidden text-icon-muted @4xl/usage-header:inline">
 +            /
 +          </span>
 +          <div className="min-w-10">
@@ -2303,27 +2495,63 @@ diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/componen
 +          </div>
 +        </div>
 +      </div>
-       {!showingLimits ? (
--        <span className="hidden min-w-0 truncate text-xs text-muted-foreground @7xl/usage-header:block">
-+        <span className="hidden min-w-0 truncate text-xs text-muted-foreground @4xl/usage-header:block">
-           {windowLabel}
-         </span>
-       ) : null}
--      <div className="ms-auto hidden shrink-0 items-center justify-end gap-2 @4xl/usage-header:flex">
++      <span
++        aria-hidden={showingLimits || undefined}
++        className={cn(
++          "hidden min-w-0 truncate text-xs text-muted-foreground @4xl/usage-header:block",
++          showingLimits && "invisible",
++        )}
++      >
++        {windowLabel}
++      </span>
 +      <div className="hidden shrink-0 items-center justify-end gap-2 @4xl/usage-header:flex">
-         {/* Limits are always current, so they have no period. The period sits before the metric
-             tabs so dropping it never moves them. */}
-         {showingLimits ? null : (
-@@ -477,7 +476,7 @@
++        {/* Limits are always current, so the period control is hidden but keeps its slot; the
++            metric tabs then stay in one place when switching between Cost, Tokens and Limits. */}
++        <span
++          aria-hidden={showingLimits || undefined}
++          className={cn("inline-flex shrink-0", showingLimits && "invisible pointer-events-none")}
++          inert={showingLimits ? true : undefined}
++        >
+           <ToggleGroup
+             aria-label={gt`Usage period`}
+             variant="segmented"
+@@ -450,7 +459,7 @@
+               </Toggle>
+             ))}
+           </ToggleGroup>
+-        )}
++        </span>
+         <ToggleGroup
+           aria-label={gt`Usage metric`}
+           variant="segmented"
+@@ -477,8 +486,15 @@
            <RefreshIcon size="sm" refreshing={isRefreshing} />
          </Button>
        </div>
 -      <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
+-        {showingLimits ? null : (
 +      <div className="flex w-full shrink-0 items-center gap-1 @4xl/usage-header:hidden">
-         {showingLimits ? null : (
++        <span
++          aria-hidden={showingLimits || undefined}
++          className={cn(
++            "inline-flex min-w-0 shrink-0",
++            showingLimits && "invisible pointer-events-none",
++          )}
++          inert={showingLimits ? true : undefined}
++        >
            <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
              <SelectTrigger
-@@ -524,6 +523,7 @@
+               aria-label={gt`Usage period`}
+@@ -500,7 +516,7 @@
+               ))}
+             </SelectPopup>
+           </Select>
+-        )}
++        </span>
+         <Select
+           value={metric}
+           onValueChange={(value) => {
+@@ -524,6 +540,7 @@
            </SelectPopup>
          </Select>
          <Button
@@ -2331,7 +2559,7 @@ diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/componen
            onClick={refreshWindow}
            aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
            aria-busy={isRefreshing}
-@@ -538,63 +538,83 @@
+@@ -538,63 +555,83 @@
    );
  
    return (
@@ -2416,7 +2644,7 @@ diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/componen
 +            className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
 +          >
 +            <WorkspacePageContainer
-+              width="wide"
++              width="expanded"
 +              className="@container/usage-header min-h-full gap-4"
 +            >
 +              {topbarContent}
@@ -2472,7 +2700,7 @@ diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/componen
        </div>
        {showingLimits ? null : (
          <UsageModelDialogHost
-@@ -622,7 +642,7 @@
+@@ -622,7 +659,7 @@
            }}
          />
        ) : null}
@@ -2570,6 +2798,32 @@ diff --git a/apps/web/src/lib/revealThreadTerminal.ts b/apps/web/src/lib/revealT
 +  // No bottom drawer: open the stored terminal as a right-panel surface.
 +  panels.openTerminal(threadRef, terminalId);
    focusTerminalOnNavigation(threadRef, terminalId);
+ }
+diff --git a/apps/web/src/pierre-tree-theme.ts b/apps/web/src/pierre-tree-theme.ts
+--- a/apps/web/src/pierre-tree-theme.ts
++++ b/apps/web/src/pierre-tree-theme.ts
+@@ -5,8 +5,22 @@
+ export function pierreTreeStyle(colorScheme: "light" | "dark"): CSSProperties {
+   return {
+     colorScheme,
++    ["--trees-accent-override" as string]: "var(--app-theme-focus, #e54861)",
++    ["--trees-bg-override" as string]: "transparent",
++    ["--trees-bg-muted-override" as string]:
++      "var(--app-theme-sidebar-row-hover, rgb(245 245 245 / 0.08))",
++    ["--trees-border-color-override" as string]:
++      "var(--app-theme-sidebar-border, rgb(245 245 245 / 0.08))",
+     ["--trees-fg-override" as string]: "var(--contrast-foreground)",
+     ["--trees-fg-muted-override" as string]: "var(--contrast-muted-foreground)",
++    ["--trees-focus-ring-color-override" as string]: "transparent",
++    ["--trees-focus-ring-width-override" as string]: "0px",
++    ["--trees-hover-bg-override" as string]:
++      "var(--app-theme-sidebar-row-hover, rgb(245 245 245 / 0.08))",
++    ["--trees-search-bg-override" as string]: "transparent",
++    ["--trees-selected-bg-override" as string]:
++      "var(--app-theme-sidebar-row-selected, rgb(245 245 245 / 0.14))",
++    ["--trees-selected-fg-override" as string]: "var(--app-theme-sidebar-foreground, #f5f5f5)",
+     ["--trees-status-ignored-override" as string]: "var(--contrast-muted-foreground)",
+   };
  }
 diff --git a/apps/web/src/terminalUiStateStore.ts b/apps/web/src/terminalUiStateStore.ts
 --- a/apps/web/src/terminalUiStateStore.ts
@@ -2817,7 +3071,7 @@ diff --git a/packages/shared/src/themePalettes.ts b/packages/shared/src/themePal
 +      },
 +    },
 +  },
-+  css: '/* Cursor Crimson: Cursor 3.35 dark geometry, a darker shell, and one floating thread card. */\n:root.dark {\n  --cursor-crimson-outer: #070707;\n  --cursor-crimson-card: #0f0f0f;\n  --control-radius: 0.375rem;\n  --sidebar-content-inset: 0.5rem;\n  --sidebar-row-content-inset: 0.5rem;\n  --sidebar-control-gap: 0.5rem;\n  --workspace-topbar-height: 40px;\n  --chat-content-max-width: 52.5rem;\n}\n.wco.dark {\n  --workspace-topbar-height: max(40px, env(titlebar-area-height, 40px));\n}\n\n/* No motion: dialogs, menus, popovers, hovers and panels all switch instantly. */\nhtml.dark[data-theme-id="cursor-crimson"] *,\nhtml.dark[data-theme-id="cursor-crimson"] *::before,\nhtml.dark[data-theme-id="cursor-crimson"] *::after {\n  transition-duration: 0s !important;\n  transition-delay: 0s !important;\n  animation-duration: 0s !important;\n  animation-delay: 0s !important;\n  scroll-behavior: auto !important;\n}\n\n/* Sidebar sits on the outer canvas; its hard edge rule is gone. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="sidebar-container"] {\n  border-right: 0 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="sidebar-inner"] {\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\n\n/* Thread route: the outer canvas frames a header and one rounded card below it. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"]:has([data-chat-column]) {\n  padding: 0 10px 10px !important;\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-view-root],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-column] {\n  background-color: transparent !important;\n}\n\n/* Header: on the outer canvas, aligned to the card edges. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] {\n  background-color: transparent !important;\n  padding-right: 0.75rem;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-state="expanded"] [data-chat-header] {\n  padding-left: 0.75rem;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] .text-sm {\n  font-size: 13px !important;\n  line-height: 18px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-workspace-titlebar-controls] {\n  position: absolute !important;\n  top: 0 !important;\n  right: 0.75rem !important;\n  height: 100% !important;\n  margin: 0 !important;\n}\n\n/* Desktop renders the panel toggles at the root, outside the header. Keep them on the header row. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-view-root] > [data-workspace-titlebar-controls] {\n  top: 0 !important;\n  right: calc(var(--workspace-controls-right, 0.75rem) + 10px) !important;\n  height: var(--workspace-topbar-height) !important;\n  margin: 0 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="toggle"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control] {\n  background-color: transparent !important;\n  border-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control][data-pressed] {\n  background-color: #f5f5f51a !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="toggle"]:hover:not([data-pressed]):not([aria-pressed="true"]) {\n  background-color: #f5f5f514 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="separator"] {\n  background-color: #f5f5f514 !important;\n}\n\n/* The live thread (messages and composer) is the card, starting below the header. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-canvas] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  box-shadow: 0 16px 40px -24px rgb(0 0 0 / 90%) !important;\n  overflow: hidden !important;\n}\n\n/* Sidebar rhythm: 32px single-line rows, tree indents and connector geometry left intact. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-slim"] {\n  height: 32px !important;\n  min-height: 32px !important;\n  padding-inline: var(--sidebar-row-content-inset) !important;\n  border-radius: 6px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-card"] {\n  border-radius: 8px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-sidebar-row] .text-sm {\n  font-size: 13px !important;\n  line-height: 18px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-row^="group:"] {\n  font-size: 13px !important;\n}\n.dark .chat-markdown {\n  font-size: 15px !important;\n  line-height: 24px !important;\n}\n.dark [data-user-message-bubble] {\n  border-radius: 12px !important;\n}\n.dark [data-slot="composer-host"],\n.dark [data-chat-composer-main-surface],\n.dark [data-chat-composer-surface] {\n  border-radius: 12px !important;\n}\n.dark .text-primary {\n  color: #e54861;\n}\n\n/* Active inputs share one crimson fill and white ink. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"] {\n  background-color: #dc143c !important;\n  border-color: #dc143c !important;\n  color: #ffffff !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed] svg,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"] svg {\n  color: #ffffff !important;\n  opacity: 1 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"]:hover {\n  background-color: #e5284f !important;\n}\n\n/* Panel toggles in the top bar stay quiet ghost icons: muted at rest, white when active. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"] {\n  background-color: transparent !important;\n  border-color: transparent !important;\n  color: #8f8f8f !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"] svg {\n  color: inherit !important;\n  opacity: 1 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"][aria-pressed="true"] {\n  background-color: transparent !important;\n  color: #f5f5f5 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"]:hover {\n  background-color: #f5f5f514 !important;\n  color: #f5f5f5 !important;\n}\n\n/* Every dialog footer is the same lighter action band, whatever its variant. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="dialog-footer"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="alert-dialog-footer"] {\n  background-color: #1b1b1b !important;\n  border-top: 1px solid #f5f5f514 !important;\n  padding: 16px 24px !important;\n  border-bottom-left-radius: calc(var(--radius-2xl) - 1px) !important;\n  border-bottom-right-radius: calc(var(--radius-2xl) - 1px) !important;\n}\n\n/* Right-hand panel: its top bar shares the header row, and its content is a card aligned with the thread card. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"] [data-preview-panel-mode="inline"] {\n  margin-left: 8px !important;\n  width: calc(var(--resizable-width) - 8px) !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  background-color: transparent !important;\n  overflow: visible !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"] [data-preview-panel-mode="inline"][data-preview-panel-maximized="true"] {\n  margin-left: 0 !important;\n  width: 100% !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] [data-right-panel-tabbar] {\n  background-color: transparent !important;\n  padding-right: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-state="expanded"] [data-preview-panel-mode="inline"] [data-right-panel-tabbar] {\n  padding-left: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] [data-right-panel-surface-content] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow: hidden !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) {\n  width: 100% !important;\n  height: 100% !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) > div {\n  width: 100% !important;\n}\n\n/* Thread panes in the panel (side chat, subagents, linked threads) share the surface card. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-right-panel-surface-content]:has([data-testid="side-thread-pane"]) [data-chat-canvas] {\n  margin-top: 0 !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  background-color: transparent !important;\n  box-shadow: none !important;\n  overflow: visible !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-right-panel-surface-content]:has([data-testid="side-thread-pane"]) [data-chat-view-root],\nhtml.dark[data-theme-id="cursor-crimson"] [data-right-panel-surface-content]:has([data-testid="side-thread-pane"]) [data-chat-column] {\n  min-height: 0;\n  flex: 1;\n}\n\n/* Everything you can press shows the pointer cursor. */\nhtml.dark[data-theme-id="cursor-crimson"] :is(\n  button:not(:disabled):not([aria-disabled="true"]),\n  [role="button"]:not([aria-disabled="true"]),\n  [role="menuitem"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="menuitemcheckbox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="menuitemradio"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="option"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="tab"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="switch"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="checkbox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="radio"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="combobox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="slider"]:not([aria-disabled="true"]):not([data-disabled]),\n  a[href],\n  summary,\n  label[for],\n  select:not(:disabled),\n  input[type="button"]:not(:disabled),\n  input[type="submit"]:not(:disabled),\n  input[type="reset"]:not(:disabled),\n  input[type="file"]:not(:disabled),\n  input[type="checkbox"]:not(:disabled),\n  input[type="radio"]:not(:disabled),\n  [data-slot="select-trigger"]:not([data-disabled]),\n  [data-slot="select-item"]:not([data-disabled]),\n  [data-slot="menu-trigger"]:not([disabled]):not([data-disabled]),\n  [data-slot="menu-item"]:not([data-disabled]),\n  [data-slot="popover-trigger"]:not([disabled]),\n  [data-slot="toggle"]:not([disabled]):not([data-disabled]),\n  [data-slot="toggle-group-item"]:not([disabled]),\n  [data-slot="switch"]:not([data-disabled]):not([aria-disabled="true"]),\n  [data-slot="checkbox"]:not([data-disabled]):not([disabled]),\n  [data-slot="tab"]:not([aria-disabled="true"]):not([data-disabled])\n) {\n  cursor: pointer !important;\n}\n\n/* Issues, Pull requests and Usage pages use the same header row + inset card frame as the thread. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"]:has([data-page-column]) {\n  padding: 0 10px 10px !important;\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-column] {\n  background-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-column] > header {\n  padding-right: 0.75rem !important;\n  background-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-state="expanded"] [data-page-column] > header {\n  padding-left: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-card] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow-x: hidden !important;\n  overflow-y: auto !important;\n  -webkit-mask-image: none !important;\n  mask-image: none !important;\n}\n',
++  css: '/* Cursor Crimson: Cursor 3.35 dark geometry, a darker shell, and one floating thread card. */\n:root.dark {\n  --cursor-crimson-outer: #070707;\n  --cursor-crimson-card: #0f0f0f;\n  --control-radius: 0.375rem;\n  --sidebar-content-inset: 0.5rem;\n  --sidebar-row-content-inset: 0.5rem;\n  --sidebar-control-gap: 0.5rem;\n  --workspace-topbar-height: 40px;\n  --chat-content-max-width: 52.5rem;\n}\n.wco.dark {\n  --workspace-topbar-height: max(40px, env(titlebar-area-height, 40px));\n}\n\n/* No focus rings: inputs, buttons and focus-within wrappers keep their plain surface. */\nhtml.dark[data-theme-id="cursor-crimson"] :focus,\nhtml.dark[data-theme-id="cursor-crimson"] :focus-visible,\nhtml.dark[data-theme-id="cursor-crimson"] :focus-within {\n  --tw-ring-shadow: 0 0 #0000 !important;\n  --tw-ring-inset: initial !important;\n  --tw-ring-offset-shadow: 0 0 #0000 !important;\n  --tw-inset-ring-shadow: 0 0 #0000 !important;\n  box-shadow: none !important;\n  outline: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="input-group"]:focus-within,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="input-control"]:focus-within,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="textarea-control"]:focus-within,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="select-trigger"]:focus,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="select-trigger"]:focus-visible {\n  border-color: var(--input) !important;\n}\n\n/* No motion: dialogs, menus, popovers, hovers and panels all switch instantly. */\nhtml.dark[data-theme-id="cursor-crimson"] *,\nhtml.dark[data-theme-id="cursor-crimson"] *::before,\nhtml.dark[data-theme-id="cursor-crimson"] *::after {\n  transition-duration: 0s !important;\n  transition-delay: 0s !important;\n  animation-duration: 0s !important;\n  animation-delay: 0s !important;\n  scroll-behavior: auto !important;\n}\n\n/* Sidebar sits on the outer canvas; its hard edge rule is gone. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="sidebar-container"] {\n  border-right: 0 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="sidebar-inner"] {\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\n\n/* Thread route: the outer canvas frames a header and one rounded card below it. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"]:has([data-chat-column]) {\n  padding: 0 10px 10px !important;\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-view-root],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-column] {\n  background-color: transparent !important;\n}\n\n/* Header: on the outer canvas, aligned to the card edges. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] {\n  background-color: transparent !important;\n  padding-right: 0.75rem;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-state="expanded"] [data-chat-header] {\n  padding-left: 0.75rem;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] .text-sm {\n  font-size: 13px !important;\n  line-height: 18px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-workspace-titlebar-controls] {\n  position: absolute !important;\n  top: 0 !important;\n  right: 0.75rem !important;\n  height: 100% !important;\n  margin: 0 !important;\n}\n\n/* Desktop renders the panel toggles at the root, outside the header. Keep them on the header row. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-view-root] > [data-workspace-titlebar-controls] {\n  top: 0 !important;\n  right: calc(var(--workspace-controls-right, 0.75rem) + 10px) !important;\n  height: var(--workspace-topbar-height) !important;\n  margin: 0 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="toggle"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control] {\n  background-color: transparent !important;\n  border-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control][data-pressed] {\n  background-color: #f5f5f51a !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="toggle"]:hover:not([data-pressed]):not([aria-pressed="true"]) {\n  background-color: #f5f5f514 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="separator"] {\n  background-color: #f5f5f514 !important;\n}\n\n/* The live thread (messages and composer) is the card, starting below the header. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-canvas] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  box-shadow: 0 16px 40px -24px rgb(0 0 0 / 90%) !important;\n  overflow: hidden !important;\n}\n\n/* Sidebar rhythm: 32px single-line rows, tree indents and connector geometry left intact. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-slim"] {\n  height: 32px !important;\n  min-height: 32px !important;\n  padding-inline: var(--sidebar-row-content-inset) !important;\n  border-radius: 6px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-card"] {\n  border-radius: 8px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-sidebar-row] .text-sm {\n  font-size: 13px !important;\n  line-height: 18px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-row^="group:"] {\n  font-size: 13px !important;\n}\n.dark .chat-markdown {\n  font-size: 15px !important;\n  line-height: 24px !important;\n}\n.dark [data-user-message-bubble] {\n  border-radius: 12px !important;\n}\n.dark [data-slot="composer-host"],\n.dark [data-chat-composer-main-surface],\n.dark [data-chat-composer-surface] {\n  border-radius: 12px !important;\n}\n.dark .text-primary {\n  color: #e54861;\n}\n\n/* Active inputs share one crimson fill and white ink. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"] {\n  background-color: #dc143c !important;\n  border-color: #dc143c !important;\n  color: #ffffff !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed] svg,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"] svg {\n  color: #ffffff !important;\n  opacity: 1 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"]:hover {\n  background-color: #e5284f !important;\n}\n\n/* Panel toggles in the top bar stay quiet ghost icons: muted at rest, white when active. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"] {\n  background-color: transparent !important;\n  border-color: transparent !important;\n  color: #8f8f8f !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"] svg {\n  color: inherit !important;\n  opacity: 1 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"][aria-pressed="true"] {\n  background-color: transparent !important;\n  color: #f5f5f5 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"]:hover {\n  background-color: #f5f5f514 !important;\n  color: #f5f5f5 !important;\n}\n\n/* Every dialog footer is the same lighter action band, whatever its variant. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="dialog-footer"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="alert-dialog-footer"] {\n  background-color: #1b1b1b !important;\n  border-top: 1px solid #f5f5f514 !important;\n  padding: 16px 24px !important;\n  border-bottom-left-radius: calc(var(--radius-2xl) - 1px) !important;\n  border-bottom-right-radius: calc(var(--radius-2xl) - 1px) !important;\n}\n\n/* Right-hand panel: its top bar shares the header row, and its content is a card aligned with the thread card. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"] [data-preview-panel-mode="inline"] {\n  margin-left: 8px !important;\n  width: calc(var(--resizable-width) - 8px) !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  background-color: transparent !important;\n  overflow: visible !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"] [data-preview-panel-mode="inline"][data-preview-panel-maximized="true"] {\n  margin-left: 0 !important;\n  width: 100% !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] [data-right-panel-tabbar] {\n  background-color: transparent !important;\n  padding-right: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-state="expanded"] [data-preview-panel-mode="inline"] [data-right-panel-tabbar] {\n  padding-left: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] [data-right-panel-surface-content] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow: hidden !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) {\n  width: 100% !important;\n  height: 100% !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) > div {\n  width: 100% !important;\n}\n\n/* Thread panes in the panel (side chat, subagents, linked threads) share the surface card. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-right-panel-surface-content]:has([data-testid="side-thread-pane"]) [data-chat-canvas] {\n  margin-top: 0 !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  background-color: transparent !important;\n  box-shadow: none !important;\n  overflow: visible !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-right-panel-surface-content]:has([data-testid="side-thread-pane"]) [data-chat-view-root],\nhtml.dark[data-theme-id="cursor-crimson"] [data-right-panel-surface-content]:has([data-testid="side-thread-pane"]) [data-chat-column] {\n  min-height: 0;\n  flex: 1;\n}\n\n/* Everything you can press shows the pointer cursor. */\nhtml.dark[data-theme-id="cursor-crimson"] :is(\n  button:not(:disabled):not([aria-disabled="true"]),\n  [role="button"]:not([aria-disabled="true"]),\n  [role="menuitem"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="menuitemcheckbox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="menuitemradio"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="option"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="tab"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="switch"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="checkbox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="radio"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="combobox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="slider"]:not([aria-disabled="true"]):not([data-disabled]),\n  a[href],\n  summary,\n  label[for],\n  select:not(:disabled),\n  input[type="button"]:not(:disabled),\n  input[type="submit"]:not(:disabled),\n  input[type="reset"]:not(:disabled),\n  input[type="file"]:not(:disabled),\n  input[type="checkbox"]:not(:disabled),\n  input[type="radio"]:not(:disabled),\n  [data-slot="select-trigger"]:not([data-disabled]),\n  [data-slot="select-item"]:not([data-disabled]),\n  [data-slot="menu-trigger"]:not([disabled]):not([data-disabled]),\n  [data-slot="menu-item"]:not([data-disabled]),\n  [data-slot="popover-trigger"]:not([disabled]),\n  [data-slot="toggle"]:not([disabled]):not([data-disabled]),\n  [data-slot="toggle-group-item"]:not([disabled]),\n  [data-slot="switch"]:not([data-disabled]):not([aria-disabled="true"]),\n  [data-slot="checkbox"]:not([data-disabled]):not([disabled]),\n  [data-slot="tab"]:not([aria-disabled="true"]):not([data-disabled])\n) {\n  cursor: pointer !important;\n}\n\n/* Issues, Pull requests and Usage pages use the same header row + inset card frame as the thread. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"]:has([data-page-column]) {\n  padding: 0 10px 10px !important;\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-column] {\n  background-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-column] > header {\n  padding-right: 0.75rem !important;\n  background-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-state="expanded"] [data-page-column] > header {\n  padding-left: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-card] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow-x: hidden !important;\n  overflow-y: auto !important;\n  -webkit-mask-image: none !important;\n  mask-image: none !important;\n}\n',
 +};
 +
  export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
