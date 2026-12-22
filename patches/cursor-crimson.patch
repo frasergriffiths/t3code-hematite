@@ -1,6 +1,234 @@
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -33,7 +33,7 @@
+ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+ import { cn, isMacPlatform } from "../lib/utils";
+ import { primaryServerKeybindingsAtom } from "../state/server";
+-import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
++import { useClientSettings } from "../hooks/useSettings";
+ import {
+   PanelAnimationSuppressionProvider,
+   usePanelAnimationSettings,
+@@ -46,7 +46,6 @@
+ import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+ import { isAppModalPage } from "./sidebar/mainAppLocation";
+ import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+-import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+ import {
+   clampThreadSidebarWidth,
+   resolveInitialThreadSidebarWidth,
+@@ -326,8 +325,6 @@
+   const { toggleSidebar } = useSidebar();
+   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
+   const isSidebarVisible = useSidebarVisibility();
+-  const environmentIdentificationMode = useEnvironmentIdentificationMode();
+-  const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
+   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
+     context: { usagePageOpen },
+   });
+@@ -396,15 +393,12 @@
+       )}
+       data-sidebar-control=""
+     >
+-      {showSidebar ? (
++      {showSidebar && !isSidebarVisible ? (
+         <SharedTooltipTrigger
+           render={
+             <SidebarTrigger
+-              variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
+-              className={cn(
+-                "pointer-events-auto",
+-                isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
+-              )}
++              variant="ghost"
++              className="pointer-events-auto"
+               aria-label={gt`Toggle main sidebar`}
+             />
+           }
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -4167,6 +4167,7 @@
+@@ -315,8 +315,7 @@
+ } from "../composerDraftStore";
+ import { type TerminalContextDraft } from "../lib/terminalContext";
+ import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+-import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
++import { useKnownTerminalSessions } from "../state/terminalSessions";
+ import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
+ import { filesystemEnvironment } from "../state/filesystem";
+ import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
+@@ -472,7 +471,6 @@
+ import { useAtomQueryRunner } from "../state/use-atom-query-runner";
+ import { observeResize } from "~/lib/observeResize";
+ import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
+-import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
+ import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
+ import { ChatRightPanel } from "./chat/ChatRightPanel";
+ import type { RightPanelTabsHandle } from "./RightPanelTabs";
+@@ -984,10 +982,6 @@
+   const setMultipleModelSelectionsStable = useStableCallback(setMultipleModelSelections);
+   const feedbackUploadsInFlightRef = useRef(new Set<string>());
+ 
+-  const terminalUiState = useTerminalUiStateStore((state) =>
+-    selectThreadTerminalUiState(state.terminalUiStateByThreadKey, routeThreadRef),
+-  );
+-
+   const fallbackDraftProjectRef = draftThread
+     ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
+     : null;
+@@ -1291,10 +1285,6 @@
+   const activeMessageCount = isServerThread
+     ? Math.max(committedServerMessageIds.size, serverProjection?.messages.length ?? 0)
+     : 0;
+-  const runningTerminalIds = useThreadRunningTerminalIds({
+-    environmentId: activeThread?.environmentId ?? null,
+-    threadId: activeThreadId,
+-  });
+   const activeThreadKnownSessionsRaw = useKnownTerminalSessions({
+     environmentId: activeThread?.environmentId ?? null,
+     threadId: activeThreadId,
+@@ -1307,9 +1297,6 @@
+       (session) => session.target.threadId === activeThreadId,
+     );
+   })();
+-  const activeServerOrderedTerminalIds = activeThreadKnownSessions.map(
+-    (session) => session.target.terminalId,
+-  );
+   const activeTerminalLabelsById = (() => {
+     const labels = new Map<string, string>();
+     for (const session of activeThreadKnownSessions) {
+@@ -1392,12 +1379,6 @@
+   const activePreviewMiniPlayer = usePreviewMiniPlayerStore((state) =>
+     selectThreadPreviewMiniPlayer(state.byThreadKey, activeThreadRef),
+   );
+-  const panelTerminalIds = new Set(
+-    rightPanelState.surfaces.flatMap((surface) =>
+-      surface.kind === "terminal" ? surface.terminalIds : [],
+-    ),
+-  );
+-  const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
+   const previewPanelOpen = activeRightPanelSurface?.kind === "preview" && browserAvailable;
+   const rightPanelOpen = rightPanelState.isOpen;
+   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
+@@ -2255,14 +2236,9 @@
+   const terminalShortcutLabelOptions = {
+     context: {
+       terminalFocus: true,
+-      terminalOpen: Boolean(terminalUiState.terminalOpen),
++      terminalOpen: false,
+     },
+   };
+-  const toggleTerminalShortcutLabel = shortcutLabelForCommand(
+-    keybindings,
+-    "terminal.toggle",
+-    terminalShortcutLabelOptions,
+-  );
+   const splitTerminalShortcutLabel = shortcutLabelForCommand(
+     keybindings,
+     "terminal.split",
+@@ -2390,25 +2366,18 @@
+     lastInvokedScriptByProjectId,
+     runProjectScriptStable,
+     runShellCommandStable,
+-    setTerminalOpenStable,
+     splitPanelTerminalStable,
+     splitPanelTerminalVerticalStable,
+-    toggleTerminalVisibilityStable,
+     shortcuts: terminalShortcuts,
+   } = useChatTerminalActions({
+     environmentId,
+     composerRef,
+-    terminalUiState,
+     activeThread,
+     activeThreadId,
+     activeThreadRef,
+     activeProject,
+     activeRightPanelSurface,
+-    runningTerminalIds,
+-    activeServerOrderedTerminalIds,
+     activeTerminalLabelsById,
+-    panelTerminalIds,
+-    canReuseTerminal,
+     gitCwd,
+     setTerminalUiLaunchContext,
+     setThreadError,
+@@ -2697,19 +2666,13 @@
+     activeThreadRef,
+     workspaceLayoutElement,
+     !embedded,
+-    terminalUiState.terminalOpen,
++    false,
+     isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
+   );
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
+   useEffect(() => {
+-    if (
+-      embedded ||
+-      !activeThread?.id ||
+-      terminalUiState.terminalOpen ||
+-      isMobileViewport ||
+-      isCoarsePointer
+-    ) {
++    if (embedded || !activeThread?.id || isMobileViewport || isCoarsePointer) {
+       return;
+     }
+     let frame: number | null = null;
+@@ -2745,15 +2708,7 @@
+       view.removeEventListener("focus", onWindowFocus);
+       if (frame !== null) window.cancelAnimationFrame(frame);
+     };
+-  }, [
+-    activeThread?.id,
+-    embedded,
+-    focusComposerStable,
+-    isCoarsePointer,
+-    isMobileViewport,
+-    terminalUiState.terminalOpen,
+-    view,
+-  ]);
++  }, [activeThread?.id, embedded, focusComposerStable, isCoarsePointer, isMobileViewport, view]);
+ 
+   const activeWorktreePath = activeThread?.worktreePath ?? null;
+   const derivedEnvMode: DraftThreadEnvMode = resolveEffectiveEnvMode({
+@@ -3312,7 +3267,6 @@
+   if (
+     terminalUiLaunchContext !== null &&
+     (terminalUiLaunchContext.threadId !== activeThreadId ||
+-      !terminalUiState.terminalOpen ||
+       (activeProjectCwd !== null &&
+         projectScriptCwd({
+           project: { cwd: activeProjectCwd },
+@@ -3329,7 +3283,7 @@
+     const eventTarget = target === undefined ? activeElement : target;
+     return {
+       terminalFocus: getTerminalFocusOwner(ownerDocument) !== null,
+-      terminalOpen: Boolean(terminalUiState.terminalOpen),
++      terminalOpen: rightPanelOpen && activeRightPanelSurface?.kind === "terminal",
+       previewFocus: isPreviewFocused(ownerDocument),
+       previewOpen: previewPanelOpen,
+       rightPanelOpen,
+@@ -4111,9 +4065,6 @@
+     />
+   ) : null;
+   const panelToggleControlProps = {
+-    terminalAvailable: activeProject !== null,
+-    terminalOpen: terminalUiState.terminalOpen,
+-    terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
+     threadPanelOpen,
+     threadPanelPresentation,
+     threadPanelPopoverHandle,
+@@ -4121,7 +4072,6 @@
+     rightPanelAvailable: activeProject !== null,
+     rightPanelOpen,
+     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
+-    onToggleTerminal: toggleTerminalVisibilityStable,
+     onToggleThreadPanel: toggleThreadPanelStable,
+     onToggleRightPanel: toggleRightPanelStable,
+   } satisfies PanelLayoutControlsProps;
+@@ -4167,6 +4117,7 @@
    const content = (
      <div
        ref={setWorkspaceLayoutElement}
@@ -8,6 +236,53 @@
        className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
      >
        {embedded ? null : (
+@@ -4608,7 +4559,9 @@
+                                 settings={settings}
+                                 keybindings={keybindings}
+                                 getShortcutContext={getShortcutContextStable}
+-                                terminalOpen={Boolean(terminalUiState.terminalOpen)}
++                                terminalOpen={
++                                  rightPanelOpen && activeRightPanelSurface?.kind === "terminal"
++                                }
+                                 gitCwd={gitCwd}
+                                 pullRequestProjectId={
+                                   supportsPullRequests ? (activeProject?.id ?? null) : null
+@@ -4677,10 +4630,7 @@
+                           </div>
+                         </ComposerSurface.Host>
+                         <div className="min-h-0">
+-                          <div
+-                            data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
+-                            className="relative z-0"
+-                          >
++                          <div className="relative z-0">
+                             {showComposerContextStrip && (
+                               <div className="pointer-events-auto">
+                                 <BranchToolbar
+@@ -4873,22 +4823,6 @@
+           </ThreadFindCanvas>
+         </div>
+ 
+-        {embedded ? null : (
+-          <ChatTerminalDrawers
+-            activeThreadKey={activeThreadKey}
+-            activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
+-            composerHeight={composerReservedHeight}
+-            launchContext={activeTerminalLaunchContext ?? null}
+-            onTerminalOpenChange={setTerminalOpenStable}
+-            toggleShortcutLabel={toggleTerminalShortcutLabel ?? undefined}
+-            splitShortcutLabel={splitTerminalShortcutLabel ?? undefined}
+-            splitVerticalShortcutLabel={splitTerminalVerticalShortcutLabel ?? undefined}
+-            newShortcutLabel={newTerminalShortcutLabel ?? undefined}
+-            closeShortcutLabel={closeTerminalShortcutLabel ?? undefined}
+-            keybindings={keybindings}
+-            onAddTerminalContext={addTerminalContextToDraftStable}
+-          />
+-        )}
+         {activeThreadRef && !embedded ? (
+           <RightPanelTerminalReconciler threadRef={activeThreadRef} />
+         ) : null}
+diff --git a/apps/web/src/components/CommandPaletteThemeItems.tsx b/apps/web/src/components/CommandPaletteThemeItems.tsx
 --- a/apps/web/src/components/CommandPaletteThemeItems.tsx
 +++ b/apps/web/src/components/CommandPaletteThemeItems.tsx
 @@ -1,4 +1,4 @@
@@ -25,6 +300,265 @@
        .filter((definition) => {
          if (seen.has(definition.id)) return false;
          seen.add(definition.id);
+diff --git a/apps/web/src/components/PersistentThreadTerminals.tsx b/apps/web/src/components/PersistentThreadTerminals.tsx
+--- a/apps/web/src/components/PersistentThreadTerminals.tsx
++++ b/apps/web/src/components/PersistentThreadTerminals.tsx
+@@ -1,31 +1,15 @@
+-import {
+-  AuthTerminalOperateScope,
+-  type EnvironmentId,
+-  type ResolvedKeybindingsConfig,
+-  type ScopedThreadRef,
+-  type ThreadId,
+-} from "@t3tools/contracts";
++import type { ResolvedKeybindingsConfig, ScopedThreadRef } from "@t3tools/contracts";
+ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+ import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
+ import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
+ import { useMessages } from "gt-react";
+ import { memo, Suspense, useEffect } from "react";
+ import { useComposerDraftStore } from "../composerDraftStore";
+-import { useStableCallback } from "../hooks/useStableCallback";
+ import { lazyPanel } from "../lib/lazyPanel";
+ import type { TerminalContextSelection } from "../lib/terminalContext";
+-import { focusActiveDrawerTerminal, focusTerminal } from "../lib/terminalFocus";
+-import { cn } from "~/lib/utils";
+-import {
+-  selectThreadRightPanelState,
+-  useRightPanelStore,
+-  type RightPanelSurface,
+-} from "../rightPanelStore";
++import { useRightPanelStore, type RightPanelSurface } from "../rightPanelStore";
+ import { useProject, useThreadWorkspace } from "../state/entities";
+-import { useEnvironmentScope } from "../state/session";
+ import { useKnownTerminalSessions, useTerminalDrawerSessions } from "../state/terminalSessions";
+-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+-import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
+ import { resolveTerminalWorktreePath } from "./ChatView.logic";
+ 
+ const ThreadTerminalDrawer = lazyPanel(() => import("./ThreadTerminalDrawer"));
+@@ -43,220 +27,6 @@
+   readonly runtimeEnv: Record<string, string>;
+ }
+ 
+-interface PersistentThreadTerminalDrawerProps {
+-  threadRef: { environmentId: EnvironmentId; threadId: ThreadId };
+-  threadId: ThreadId;
+-  active: boolean;
+-  composerHeight: number;
+-  launchContext: PersistentTerminalLaunchContext | null;
+-  onTerminalOpenChange: (open: boolean) => void;
+-  toggleShortcutLabel: string | undefined;
+-  splitShortcutLabel: string | undefined;
+-  splitVerticalShortcutLabel: string | undefined;
+-  newShortcutLabel: string | undefined;
+-  closeShortcutLabel: string | undefined;
+-  keybindings: ResolvedKeybindingsConfig;
+-  onAddTerminalContext: (selection: TerminalContextSelection) => void;
+-}
+-
+-export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDrawer({
+-  threadRef,
+-  threadId,
+-  active,
+-  composerHeight,
+-  launchContext,
+-  onTerminalOpenChange,
+-  toggleShortcutLabel,
+-  splitShortcutLabel,
+-  splitVerticalShortcutLabel,
+-  newShortcutLabel,
+-  closeShortcutLabel,
+-  keybindings,
+-  onAddTerminalContext,
+-}: PersistentThreadTerminalDrawerProps) {
+-  const messages = useMessages();
+-  const canOperateTerminal = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
+-  const terminalActions = useThreadTerminalActions(threadRef);
+-  const serverWorkspace = useThreadWorkspace(threadRef);
+-  const draftThread = useComposerDraftStore((store) => store.getDraftThreadByRef(threadRef));
+-  const projectRef = serverWorkspace
+-    ? scopeProjectRef(threadRef.environmentId, serverWorkspace.projectId)
+-    : draftThread
+-      ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
+-      : null;
+-  const project = useProject(projectRef);
+-  const terminalUiState = useTerminalUiStateStore((state) =>
+-    selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef),
+-  );
+-  const visible = active && terminalUiState.terminalOpen;
+-  const metadata = useTerminalDrawerSessions(threadRef.environmentId, threadId);
+-  const knownTerminalSessions = metadata?.sessions;
+-  const snapshotId = metadata?.snapshotId;
+-  const panelSurfaces = useRightPanelStore(
+-    (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
+-  );
+-  const panelTerminalIds = new Set(
+-    panelSurfaces.flatMap((surface) => (surface.kind === "terminal" ? surface.terminalIds : [])),
+-  );
+-  const drawerTerminalSessions =
+-    knownTerminalSessions?.filter((session) => !panelTerminalIds.has(session.target.terminalId)) ??
+-    [];
+-  const terminalLabelsById = new Map<string, string>();
+-  for (const session of drawerTerminalSessions) {
+-    terminalLabelsById.set(
+-      session.target.terminalId,
+-      resolveTerminalSessionLabel(session.target.terminalId, session.state.summary, messages),
+-    );
+-  }
+-  const terminalLaunchLocationsById = new Map<string, TerminalLaunchLocationWithEnv>();
+-  for (const session of drawerTerminalSessions) {
+-    const summary = session.state.summary;
+-    if (!project || !summary) continue;
+-    const worktreePathForLaunch =
+-      launchContext !== null ? launchContext.worktreePath : summary.worktreePath;
+-    terminalLaunchLocationsById.set(session.target.terminalId, {
+-      cwd: launchContext?.cwd ?? summary.cwd,
+-      worktreePath: worktreePathForLaunch,
+-      runtimeEnv: projectScriptRuntimeEnv({
+-        project: { cwd: project.workspaceRoot },
+-        worktreePath: worktreePathForLaunch,
+-      }),
+-    });
+-  }
+-  const serverOrderedTerminalIds = drawerTerminalSessions.map(
+-    (session) => session.target.terminalId,
+-  );
+-  const storeSetTerminalHeight = useTerminalUiStateStore((state) => state.setTerminalHeight);
+-  const storeSplitTerminal = useTerminalUiStateStore((state) => state.splitTerminal);
+-  const storeSplitTerminalVertical = useTerminalUiStateStore(
+-    (state) => state.splitTerminalVertical,
+-  );
+-  const storeNewTerminal = useTerminalUiStateStore((state) => state.newTerminal);
+-  const storeSetActiveTerminal = useTerminalUiStateStore((state) => state.setActiveTerminal);
+-  const storeCloseTerminal = useTerminalUiStateStore((state) => state.closeTerminal);
+-  const reconcileTerminalIds = useTerminalUiStateStore((state) => state.reconcileTerminalIds);
+-
+-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- feeds the server's terminal list into the terminal UI store, which owns how local ids follow it
+-  useEffect(() => {
+-    if (snapshotId === undefined) return;
+-    reconcileTerminalIds(threadRef, serverOrderedTerminalIds, snapshotId);
+-  }, [reconcileTerminalIds, serverOrderedTerminalIds, snapshotId, threadRef]);
+-  const worktreePath = serverWorkspace?.worktreePath ?? draftThread?.worktreePath ?? null;
+-  const effectiveWorktreePath = launchContext !== null ? launchContext.worktreePath : worktreePath;
+-  const cwd =
+-    launchContext?.cwd ??
+-    (project
+-      ? projectScriptCwd({
+-          project: { cwd: project.workspaceRoot },
+-          worktreePath: effectiveWorktreePath,
+-        })
+-      : null);
+-  const runtimeEnv = project
+-    ? projectScriptRuntimeEnv({
+-        project: { cwd: project.workspaceRoot },
+-        worktreePath: effectiveWorktreePath,
+-      })
+-    : {};
+-
+-  const setTerminalHeight = (height: number) => {
+-    storeSetTerminalHeight(threadRef, height);
+-  };
+-
+-  const launchDrawerTerminal = (place: (terminalId: string) => void) => {
+-    if (!cwd) return;
+-    const launched = terminalActions.launchTerminal({
+-      place,
+-      location: { cwd, worktreePath: effectiveWorktreePath },
+-    });
+-    if (!launched) return;
+-    if (visible) focusTerminal(threadRef, launched.terminalId);
+-    void launched.result;
+-  };
+-  const splitTerminal = useStableCallback(() =>
+-    launchDrawerTerminal((terminalId) => storeSplitTerminal(threadRef, terminalId)),
+-  );
+-  const splitTerminalVertical = useStableCallback(() =>
+-    launchDrawerTerminal((terminalId) => storeSplitTerminalVertical(threadRef, terminalId)),
+-  );
+-  const createNewTerminal = useStableCallback(() =>
+-    launchDrawerTerminal((terminalId) => storeNewTerminal(threadRef, terminalId)),
+-  );
+-
+-  const activateTerminal = (terminalId: string) => {
+-    storeSetActiveTerminal(threadRef, terminalId);
+-    if (visible) focusTerminal(threadRef, terminalId);
+-  };
+-
+-  const closeTerminal = useStableCallback((terminalId: string) => {
+-    if (!terminalActions.canWrite()) return;
+-    terminalActions.closeTerminalSession(terminalId);
+-    storeCloseTerminal(threadRef, terminalId);
+-    if (visible) focusActiveDrawerTerminal(threadRef);
+-  });
+-
+-  const handleAddTerminalContext = (selection: TerminalContextSelection) => {
+-    if (!visible) {
+-      return;
+-    }
+-    onAddTerminalContext(selection);
+-  };
+-
+-  if (!project || (!terminalUiState.terminalOpen && !active) || !cwd) {
+-    return null;
+-  }
+-
+-  return (
+-    <ThreadTerminalDrawer.Ready>
+-      <div
+-        inert={!visible}
+-        className={cn(
+-          "grid shrink-0 overflow-clip",
+-          active ? (visible ? "grid-rows-[1fr]" : "grid-rows-[0fr]") : "hidden",
+-          active &&
+-            "[[data-panel-animations=true]_&]:transition-[grid-template-rows] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
+-          active && visible && "[[data-panel-animations=true]_&]:starting:grid-rows-[0fr]!",
+-        )}
+-      >
+-        <div className="min-h-0 overflow-clip">
+-          <ThreadTerminalDrawer
+-            threadRef={threadRef}
+-            threadId={threadId}
+-            cwd={cwd}
+-            worktreePath={effectiveWorktreePath}
+-            runtimeEnv={runtimeEnv}
+-            visible={visible}
+-            height={terminalUiState.terminalHeight}
+-            composerHeight={composerHeight}
+-            // Known-session order is MRU and changes on focus; persisted store order keeps sidebar labels stable.
+-            terminalIds={
+-              canOperateTerminal ? terminalUiState.terminalIds : serverOrderedTerminalIds
+-            }
+-            activeTerminalId={terminalUiState.activeTerminalId}
+-            terminalGroups={terminalUiState.terminalGroups}
+-            activeTerminalGroupId={terminalUiState.activeTerminalGroupId}
+-            onSplitTerminal={splitTerminal}
+-            onSplitTerminalVertical={splitTerminalVertical}
+-            onNewTerminal={createNewTerminal}
+-            onHideTerminal={() => onTerminalOpenChange(false)}
+-            toggleShortcutLabel={visible ? toggleShortcutLabel : undefined}
+-            splitShortcutLabel={visible ? splitShortcutLabel : undefined}
+-            splitVerticalShortcutLabel={visible ? splitVerticalShortcutLabel : undefined}
+-            newShortcutLabel={visible ? newShortcutLabel : undefined}
+-            closeShortcutLabel={visible ? closeShortcutLabel : undefined}
+-            keybindings={keybindings}
+-            onActiveTerminalChange={activateTerminal}
+-            onCloseTerminal={closeTerminal}
+-            onHeightChange={setTerminalHeight}
+-            onAddTerminalContext={handleAddTerminalContext}
+-            terminalLabelsById={terminalLabelsById}
+-            terminalLaunchLocationsById={terminalLaunchLocationsById}
+-          />
+-        </div>
+-      </div>
+-    </ThreadTerminalDrawer.Ready>
+-  );
+-});
+-
+ export interface PersistentThreadTerminalPanelProps {
+   visible: boolean;
+   threadRef: ScopedThreadRef;
+diff --git a/apps/web/src/components/Sidebar.logic.ts b/apps/web/src/components/Sidebar.logic.ts
 --- a/apps/web/src/components/Sidebar.logic.ts
 +++ b/apps/web/src/components/Sidebar.logic.ts
 @@ -265,6 +265,8 @@
@@ -117,6 +651,22 @@
      case "pinned": {
        const order = target.pinnedOrder;
        if (
+diff --git a/apps/web/src/components/Sidebar.motion.ts b/apps/web/src/components/Sidebar.motion.ts
+--- a/apps/web/src/components/Sidebar.motion.ts
++++ b/apps/web/src/components/Sidebar.motion.ts
+@@ -26,9 +26,8 @@
+ export function createSidebarListMotion(parent: HTMLUListElement) {
+   let positions: Map<HTMLElement, RowPosition> | null = null;
+   let disposed = false;
+-  const reducedMotion = parent.ownerDocument.defaultView?.matchMedia(
+-    "(prefers-reduced-motion: reduce)",
+-  );
++  // Cursor Crimson: sidebar shelves and groups collapse without layout animations.
++  const reducedMotion = { matches: true } as const;
+   const running = new Map<HTMLElement, { animation: Animation; offset: number }>();
+   const entering = new Map<HTMLElement, { animation: Animation; travel: number }>();
+   const exiting = new Map<HTMLElement, Animation>();
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -47,7 +47,7 @@
@@ -128,7 +678,15 @@
  import {
    pinnedThreadsByGroup,
    threadGroupPinTargets,
-@@ -441,6 +441,8 @@
+@@ -284,7 +284,6 @@
+   usePromotingDraftThreadKeys,
+ } from "../composerDraftStore";
+ import { useComposerHandleContext } from "../composerHandleContext";
+-import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+ import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+ import {
+   SidebarSearchResultRow,
+@@ -441,6 +440,8 @@
    readonly serverConfigs: ReadonlySet<EnvironmentId>;
    readonly connectedEnvironmentIds: readonly EnvironmentId[];
    readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -137,7 +695,7 @@
    readonly workingShelfEnabled: boolean;
    /** Boring mode: folders list active threads by the user's latest message. */
    readonly sortActiveBySend: boolean;
-@@ -503,17 +505,73 @@
+@@ -503,17 +504,73 @@
  }
  
  const NO_DRAGGED_ORDER: readonly string[] = [];
@@ -221,7 +779,7 @@
  }
  
  function routeThreadOnly(
-@@ -532,6 +590,7 @@
+@@ -532,6 +589,7 @@
    readonly serverConfigs: ReadonlySet<EnvironmentId>;
    readonly connectedEnvironmentIds: readonly EnvironmentId[];
    readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -229,7 +787,7 @@
    readonly threads: readonly EnvironmentThreadShell[];
    readonly delegatedUnderParent: ReadonlySet<string>;
    readonly routeRowThreadKey: string | null;
-@@ -547,6 +606,7 @@
+@@ -547,6 +605,7 @@
      serverConfigs,
      connectedEnvironmentIds,
      optimisticDrop,
@@ -237,7 +795,7 @@
      threads,
      delegatedUnderParent,
      routeRowThreadKey,
-@@ -602,6 +662,7 @@
+@@ -602,6 +661,7 @@
      serverConfigs,
      connectedEnvironmentIds,
      optimisticDrop,
@@ -245,7 +803,7 @@
      workingShelfEnabled,
      sortActiveBySend: folderGroups !== null,
      clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
-@@ -749,6 +810,7 @@
+@@ -749,6 +809,7 @@
      delegatedUnderParent,
      serverConfigs,
      optimisticDrop,
@@ -253,7 +811,7 @@
      workingShelfEnabled,
      sortActiveBySend,
    } = input;
-@@ -815,6 +877,7 @@
+@@ -815,6 +876,7 @@
      serverConfigs,
      connectedEnvironmentIds: input.connectedEnvironmentIds,
    });
@@ -261,7 +819,7 @@
    return {
      pinnedThreads:
        optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
-@@ -835,7 +898,14 @@
+@@ -835,7 +897,14 @@
            }),
      workingThreads: partition.workingThreads,
      snoozedThreads: partition.snoozedThreads,
@@ -277,7 +835,7 @@
      visibleThreads: partition.visibleThreads,
      searchableThreads: partition.searchableThreads,
      snoozeNow: preciseNow,
-@@ -882,6 +952,10 @@
+@@ -882,6 +951,10 @@
      readEnvironmentThreadGroupsEnabled(thread.environmentId)
    )
      return false;
@@ -288,7 +846,7 @@
    if (optimisticDrop.order === null) {
      // Settle emits unpin/unsnooze too; hold projected fields and sort times until the whole move completes.
      if (
-@@ -1143,6 +1217,9 @@
+@@ -1143,6 +1216,9 @@
    const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
    // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
    const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
@@ -298,7 +856,7 @@
    const threadSearchInputRef = useRef<HTMLInputElement>(null);
    const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
    const [searchFocused, setSearchFocused] = useState(false);
-@@ -1186,6 +1263,8 @@
+@@ -1186,6 +1262,8 @@
      readonly targetSection: SidebarSection | null;
      /** The group the dragged thread would join or stay in. */
      readonly targetGroup: string | null;
@@ -307,7 +865,7 @@
      readonly contextDrag: boolean;
      /** How far drop hints and a row turning into a card can reach past the list end. */
      readonly reach: number;
-@@ -1501,6 +1580,7 @@
+@@ -1501,6 +1579,7 @@
      serverConfigs,
      connectedEnvironmentIds,
      optimisticDrop,
@@ -315,7 +873,20 @@
      threads: listedThreads,
      delegatedUnderParent,
      routeRowThreadKey,
-@@ -2436,6 +2516,7 @@
+@@ -1845,11 +1924,7 @@
+       if (isTrailingDoubleClick(event.detail)) return;
+       // Staying on the same route skips the usual thread-entry focus effect.
+       if (event.detail === 1 && !isMobile && !window.matchMedia("(pointer: coarse)").matches) {
+-        const { terminalOpen } = selectThreadTerminalUiState(
+-          useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+-          threadRef,
+-        );
+-        if (!terminalOpen) composerRef?.current?.focusAtEnd();
++        composerRef?.current?.focusAtEnd();
+       }
+     }
+     navigateToThread(threadRef);
+@@ -2436,6 +2511,7 @@
        activeSection,
        targetSection: activeSection,
        targetGroup: outlines.get(activeKey)?.group.id ?? null,
@@ -323,7 +894,7 @@
        contextDrag: false,
        // Two labels, the hints, and a slim row turning into a card, less the space above the shelves
        // and the room the list gains for the labels.
-@@ -2610,20 +2691,31 @@
+@@ -2610,20 +2686,31 @@
        : null;
      const targetSection = target?.section ?? null;
      const targetGroup = target?.group ?? null;
@@ -358,7 +929,7 @@
    const operableEnvironments = useEnvironmentsWithScope(
      connectedEnvironmentIds.map((environmentId) => ({ environmentId })),
      AuthOrchestrationOperateScope,
-@@ -2683,7 +2775,7 @@
+@@ -2683,7 +2770,7 @@
      if (thread === undefined || listed === undefined) return null;
      // An unpinned member of a pinned group lists under Pinned. A drop there pins it.
      const source = listed === "pinned" && thread.pinnedAt == null ? "active" : listed;
@@ -367,7 +938,7 @@
        activeKey,
        activeSection: source,
        activePinned: thread.pinnedAt != null,
-@@ -2696,6 +2788,13 @@
+@@ -2696,6 +2783,13 @@
        activeOrder: activeKeys,
        activeKeysById,
      });
@@ -381,7 +952,7 @@
      // A pin with no key goes to the top of Pinned, and the thread's group would go with it.
      if (
        (listed === "pinned" || target.group !== null) &&
-@@ -2709,11 +2808,14 @@
+@@ -2709,11 +2803,14 @@
      const group =
        to === undefined ||
        target.group === from ||
@@ -397,7 +968,7 @@
      if (plan.kind === "none") {
        // No plan also means the order could not be written. Only a drop that keeps the order and
        // leaves the group's first place alone can change the group with no key write.
-@@ -2756,6 +2858,10 @@
+@@ -2756,6 +2853,10 @@
          : plan.kind === "reorder-pinned" || plan.kind === "move-active"
            ? plan.assignments
            : [];
@@ -408,7 +979,7 @@
      if (
        !checkThreadOperations(
          [activeKey, ...assignments.map(({ id }) => id)].flatMap((key) => {
-@@ -2856,11 +2962,16 @@
+@@ -2856,11 +2957,16 @@
              return;
            break;
          case "reorder-pinned":
@@ -426,7 +997,7 @@
        for (const assignment of keyWrites) {
          const thread = threadByKey.get(assignment.id);
          if (thread === undefined) continue;
-@@ -4112,8 +4223,7 @@
+@@ -4112,8 +4218,7 @@
                            followsGroupDrag={outline !== undefined && outline === draggedOutline}
                            dragInGroup={
                              dragState?.activeKey === threadKey && !isContextDrag
@@ -436,6 +1007,538 @@
                                : null
                            }
                            activeGroup={outline?.active}
+diff --git a/apps/web/src/components/ThreadTerminalDrawer.tsx b/apps/web/src/components/ThreadTerminalDrawer.tsx
+--- a/apps/web/src/components/ThreadTerminalDrawer.tsx
++++ b/apps/web/src/components/ThreadTerminalDrawer.tsx
+@@ -2202,7 +2202,7 @@
+         </FloatingTerminalToolbar>
+       )}
+ 
+-      <div className="min-h-0 w-full flex-1">
++      <div className={cn("min-h-0 w-full flex-1", isPanel && !hasTerminalSidebar && "pt-9")}>
+         <div
+           className={cn(
+             "flex h-full min-h-0 bg-(--terminal-background)",
+diff --git a/apps/web/src/components/chat/PanelLayoutControls.tsx b/apps/web/src/components/chat/PanelLayoutControls.tsx
+--- a/apps/web/src/components/chat/PanelLayoutControls.tsx
++++ b/apps/web/src/components/chat/PanelLayoutControls.tsx
+@@ -1,10 +1,4 @@
+-import {
+-  PanelBottomIcon,
+-  PanelRightIcon,
+-  SquareMenuIcon,
+-  Maximize2Icon,
+-  Minimize2Icon,
+-} from "lucide-react";
++import { PanelRightIcon, SquareMenuIcon, Maximize2Icon, Minimize2Icon } from "lucide-react";
+ import { useGT } from "gt-react";
+ import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
+ 
+@@ -17,18 +11,13 @@
+ import { useMobileSidebarSheetMounted } from "../ui/sidebar";
+ import { Toggle } from "../ui/toggle";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+-import { preloadThreadTerminalDrawer } from "../PersistentThreadTerminals";
+ 
+ /** Matches the right inset of `ThreadPanelHeaderControl`. */
+ const THREAD_PANEL_HEADER_INSET_PX = 12;
+ 
+ export interface PanelLayoutControlsProps {
+   showThreadPanelControl?: boolean;
+-  showTerminalControl?: boolean;
+   showRightPanelControl?: boolean;
+-  terminalAvailable: boolean;
+-  terminalOpen: boolean;
+-  terminalShortcutLabel: string | null;
+   threadPanelOpen: boolean;
+   threadPanelPresentation: ThreadPanelPresentation;
+   threadPanelPopoverHandle?: ReturnType<typeof PopoverCreateHandle>;
+@@ -37,18 +26,13 @@
+   rightPanelOpen: boolean;
+   rightPanelShortcutLabel: string | null;
+   rightPanelUnavailableLabel?: string;
+-  onToggleTerminal: () => void;
+   onToggleThreadPanel: () => void;
+   onToggleRightPanel: () => void;
+ }
+ 
+ export const PanelLayoutControls = memo(function PanelLayoutControls({
+   showThreadPanelControl = true,
+-  showTerminalControl = true,
+   showRightPanelControl = true,
+-  terminalAvailable,
+-  terminalOpen,
+-  terminalShortcutLabel,
+   threadPanelOpen,
+   threadPanelPresentation,
+   threadPanelPopoverHandle,
+@@ -57,7 +41,6 @@
+   rightPanelOpen,
+   rightPanelShortcutLabel,
+   rightPanelUnavailableLabel,
+-  onToggleTerminal,
+   onToggleThreadPanel,
+   onToggleRightPanel,
+ }: PanelLayoutControlsProps) {
+@@ -100,33 +83,6 @@
+       data-panel-layout-controls
+     >
+       {showThreadPanelControl ? threadPanelControl : null}
+-      {showTerminalControl ? (
+-        <SharedTooltipTrigger
+-          render={<span className="flex shrink-0" />}
+-          label={
+-            terminalAvailable
+-              ? terminalShortcutLabel
+-                ? gt`Toggle terminal drawer (${{ shortcut: terminalShortcutLabel }})`
+-                : gt`Toggle terminal drawer`
+-              : gt`Terminal drawer is unavailable`
+-          }
+-          side="bottom"
+-        >
+-          <Toggle
+-            className="shrink-0 [-webkit-app-region:no-drag]"
+-            pressed={terminalOpen}
+-            onPointerEnter={terminalAvailable ? preloadThreadTerminalDrawer : undefined}
+-            onFocus={terminalAvailable ? preloadThreadTerminalDrawer : undefined}
+-            onPressedChange={onToggleTerminal}
+-            aria-label={gt`Toggle terminal drawer`}
+-            variant="ghost"
+-            size="sm"
+-            disabled={!terminalAvailable}
+-          >
+-            <PanelBottomIcon className="size-4" />
+-          </Toggle>
+-        </SharedTooltipTrigger>
+-      ) : null}
+       {showRightPanelControl ? (
+         <SharedTooltipTrigger
+           render={<span className="flex shrink-0" />}
+@@ -218,7 +174,7 @@
+       )}
+       data-workspace-titlebar-controls
+     >
+-      <PanelLayoutControls {...props} showTerminalControl={false} showRightPanelControl={false} />
++      <PanelLayoutControls {...props} showRightPanelControl={false} />
+     </div>
+   );
+ }
+diff --git a/apps/web/src/components/chat/useChatTerminalActions.ts b/apps/web/src/components/chat/useChatTerminalActions.ts
+--- a/apps/web/src/components/chat/useChatTerminalActions.ts
++++ b/apps/web/src/components/chat/useChatTerminalActions.ts
+@@ -1,18 +1,16 @@
+-import { useMessages, msg } from "gt-react";
++import { msg, useMessages } from "gt-react";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ 
+ import type {
+   EnvironmentProject,
+   EnvironmentThreadShell,
+ } from "@t3tools/client-runtime/state/shell";
+-import type { Dispatch } from "react";
++import type { Dispatch, SetStateAction } from "react";
+ import type { ComposerHandleRef } from "../../composerHandleContext";
+-import type { selectThreadTerminalUiState } from "../../terminalUiStateStore";
+ import { useStableCallback } from "../../hooks/useStableCallback";
+ import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
+ import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
+ import {
+-  AuthTerminalReadScope,
+   AuthTerminalOperateScope,
+   type EnvironmentId,
+   type ProjectScript,
+@@ -20,7 +18,6 @@
+   type ThreadId,
+ } from "@t3tools/contracts";
+ import { projectScriptTerminalInput } from "@t3tools/shared/projectScripts";
+-import { type SetStateAction } from "react";
+ import {
+   isAtomCommandInterrupted,
+   squashAtomCommandFailure,
+@@ -35,18 +32,11 @@
+ import { isPreviewAvailableFor } from "../../browser/previewRuntime";
+ import { resolveDiscoveredServerUrl } from "../../browser/browserTargetResolver";
+ import { stackedThreadToast, toastManager } from "../ui/toast";
+-import { cycleThreadTerminal } from "../../lib/cycleThreadTerminal";
+ import { useOwnerWindow } from "~/lib/ownerWindow";
++import { cycleThreadTerminal } from "../../lib/cycleThreadTerminal";
+ import { confirmTerminalClose } from "../../lib/terminalCloseConfirm";
+-import { findReusableProjectScriptTerminal } from "../../lib/projectScriptTerminal";
+-import { closingTerminalIds } from "../terminal/closingTerminals";
+ import { type TerminalContextSelection } from "../../lib/terminalContext";
+-import {
+-  focusActiveDrawerTerminal,
+-  focusActivePanelTerminal,
+-  focusTerminal,
+-} from "../../lib/terminalFocus";
+-import { useTerminalUiStateStore } from "../../terminalUiStateStore";
++import { focusActivePanelTerminal, focusTerminal } from "../../lib/terminalFocus";
+ import {
+   LAST_INVOKED_SCRIPT_BY_PROJECT_KEY,
+   LastInvokedScriptByProjectSchema,
+@@ -57,6 +47,7 @@
+ import { readEnvironmentScope } from "../../state/session";
+ import { useAtomCommand } from "../../state/use-atom-command";
+ import type { ChatShortcutCommands } from "./useChatShortcuts";
++
+ const SCRIPT_TERMINAL_COLS = 120;
+ const SCRIPT_TERMINAL_ROWS = 30;
+ 
+@@ -69,25 +60,20 @@
+ interface ChatTerminalActionsInput {
+   readonly environmentId: EnvironmentId;
+   readonly composerRef: ComposerHandleRef;
+-  readonly terminalUiState: ReturnType<typeof selectThreadTerminalUiState>;
+   readonly activeThread: EnvironmentThreadShell | undefined;
+   readonly activeThreadId: ThreadId | null;
+   readonly activeThreadRef: ScopedThreadRef | null;
+   readonly activeProject: EnvironmentProject | null;
+   readonly activeRightPanelSurface: RightPanelSurface | null;
+-  readonly runningTerminalIds: ReadonlyArray<string>;
+-  readonly activeServerOrderedTerminalIds: ReadonlyArray<string>;
+   readonly activeTerminalLabelsById: ReadonlyMap<string, string>;
+-  readonly panelTerminalIds: ReadonlySet<string>;
+-  readonly canReuseTerminal: boolean;
+   readonly gitCwd: string | null;
+   readonly setTerminalUiLaunchContext: Dispatch<SetStateAction<TerminalLaunchContext | null>>;
+   readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
+ }
+ 
+ /**
+- * The thread's terminals: the drawer's and the right panel's, and project scripts and chat
+- * code blocks, which run in a reused or new drawer terminal.
++ * The thread's terminals, which all live as right-panel surfaces. Project scripts and chat
++ * code blocks open or reuse a side-panel terminal instead of a bottom drawer.
+  */
+ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
+   const m = useMessages();
+@@ -95,17 +81,12 @@
+   const {
+     environmentId,
+     composerRef,
+-    terminalUiState,
+     activeThread,
+     activeThreadId,
+     activeThreadRef,
+     activeProject,
+     activeRightPanelSurface,
+-    runningTerminalIds,
+-    activeServerOrderedTerminalIds,
+     activeTerminalLabelsById,
+-    panelTerminalIds,
+-    canReuseTerminal,
+     gitCwd,
+     setTerminalUiLaunchContext,
+     setThreadError,
+@@ -119,95 +100,44 @@
+     {},
+     LastInvokedScriptByProjectSchema,
+   );
+-  const storeSetTerminalOpen = useTerminalUiStateStore((s) => s.setTerminalOpen);
+-  const storeEnsureTerminal = useTerminalUiStateStore((state) => state.ensureTerminal);
+-  const storeSplitTerminal = useTerminalUiStateStore((s) => s.splitTerminal);
+-  const storeSplitTerminalVertical = useTerminalUiStateStore((s) => s.splitTerminalVertical);
+-  const storeNewTerminal = useTerminalUiStateStore((s) => s.newTerminal);
+-  const storeCloseTerminal = useTerminalUiStateStore((s) => s.closeTerminal);
+   const terminalActions = useThreadTerminalActions(activeThreadRef);
+ 
+-  const activeTerminalGroup =
+-    terminalUiState.terminalGroups.find(
+-      (group) => group.id === terminalUiState.activeTerminalGroupId,
+-    ) ??
+-    terminalUiState.terminalGroups.find((group) =>
+-      group.terminalIds.includes(terminalUiState.activeTerminalId),
+-    ) ??
+-    null;
+-  const hasReachedSplitLimit =
+-    (activeTerminalGroup?.terminalIds.length ?? 0) >= MAX_TERMINALS_PER_GROUP;
+-  /*__HOOK__*/
+   const addTerminalContextToDraft = (selection: TerminalContextSelection) => {
+     composerRef.current?.addTerminalContext(selection);
+   };
+   const addTerminalContextToDraftStable = useStableCallback(addTerminalContextToDraft);
+-  const setTerminalOpen = (open: boolean) => {
+-    if (!activeThreadRef) return;
+-    storeSetTerminalOpen(activeThreadRef, open);
+-    focusActiveDrawerTerminal(activeThreadRef);
+-  };
+-  const setTerminalOpenStable = useStableCallback(setTerminalOpen);
+-  const toggleTerminalVisibility = () => {
++
++  const addTerminalSurface = () => {
+     if (!activeThreadRef) return;
+-    const nextOpen = !terminalUiState.terminalOpen;
+-    if (
+-      nextOpen &&
+-      !readEnvironmentScope(environmentId, AuthTerminalReadScope) &&
+-      !hasTerminalWriteAccess()
+-    )
+-      return;
+-    if (nextOpen && hasTerminalWriteAccess() && terminalUiState.terminalIds.length === 0) {
+-      // Server-created setup terminals exist before this client's drawer mounts.
+-      // Reuse them before allocating a shell from the still-empty UI state.
+-      // The server lists a closing terminal until its close finishes, which would end the reopen.
+-      const closingIds = new Set(closingTerminalIds(activeThreadRef));
+-      const isReusable = (id: string) => !panelTerminalIds.has(id) && !closingIds.has(id);
+-      const existingTerminalId =
+-        runningTerminalIds.find(isReusable) ?? activeServerOrderedTerminalIds.find(isReusable);
+-      if (existingTerminalId !== undefined) {
+-        storeEnsureTerminal(activeThreadRef, existingTerminalId, { open: true, active: true });
+-        focusActiveDrawerTerminal(activeThreadRef);
+-        return;
+-      }
+-      void terminalActions.launchTerminal({
+-        place: (terminalId) => storeEnsureTerminal(activeThreadRef, terminalId, { open: true }),
+-      })?.result;
+-      focusActiveDrawerTerminal(activeThreadRef);
+-      return;
+-    }
+-    setTerminalOpen(nextOpen);
+-  };
+-  const toggleTerminalVisibilityStable = useStableCallback(toggleTerminalVisibility);
+-  const splitTerminal = (direction: "horizontal" | "vertical" = "horizontal") => {
+-    if (!activeThreadRef || hasReachedSplitLimit) return;
+     const launched = terminalActions.launchTerminal({
+       place: (terminalId) =>
+-        direction === "vertical"
+-          ? storeSplitTerminalVertical(activeThreadRef, terminalId)
+-          : storeSplitTerminal(activeThreadRef, terminalId),
++        useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId),
+     });
+     if (!launched) return;
+     focusTerminal(activeThreadRef, launched.terminalId);
+     void launched.result;
+   };
+-  const splitTerminalStable = useStableCallback(splitTerminal);
+-  const createNewTerminal = () => {
++  const addTerminalSurfaceStable = useStableCallback(addTerminalSurface);
++
++  const toggleTerminalVisibility = () => {
+     if (!activeThreadRef) return;
+-    const launched = terminalActions.launchTerminal({
+-      place: (terminalId) => storeNewTerminal(activeThreadRef, terminalId),
+-    });
+-    if (!launched) return;
+-    focusTerminal(activeThreadRef, launched.terminalId);
+-    void launched.result;
+-  };
+-  const createNewTerminalStable = useStableCallback(createNewTerminal);
+-  const closeTerminal = (terminalId: string) => {
+-    if (!hasTerminalWriteAccess() || !activeThreadRef) return;
+-    terminalActions.closeTerminalSession(terminalId, activeThreadRef);
+-    storeCloseTerminal(activeThreadRef, terminalId);
+-    focusActiveDrawerTerminal(activeThreadRef);
++    const store = useRightPanelStore.getState();
++    const panel = selectThreadRightPanelState(store.byThreadKey, activeThreadRef);
++    const activeSurface = panel.surfaces.find((surface) => surface.id === panel.activeSurfaceId);
++    if (panel.isOpen && activeSurface?.kind === "terminal") {
++      store.close(activeThreadRef);
++      return;
++    }
++    const terminalSurface = panel.surfaces.find((surface) => surface.kind === "terminal");
++    if (terminalSurface) {
++      store.activateSurface(activeThreadRef, terminalSurface.id);
++      focusActivePanelTerminal(activeThreadRef);
++      return;
++    }
++    addTerminalSurface();
+   };
++  const toggleTerminalVisibilityStable = useStableCallback(toggleTerminalVisibility);
++
+   const runProjectScript = async (
+     script: ProjectScript,
+     options?: {
+@@ -227,25 +157,7 @@
+       });
+     }
+     const targetCwd = options?.cwd ?? gitCwd ?? activeProject.workspaceRoot;
+-    const reusableTerminalId =
+-      script.stopOnSettle ||
+-      options?.preferNewTerminal ||
+-      !canReuseTerminal ||
+-      !readEnvironmentScope(environmentId, AuthTerminalReadScope)
+-        ? null
+-        : findReusableProjectScriptTerminal({
+-            // Server sessions cover drawer terminals this client has not opened yet, such as one
+-            // another window started; the helper drops panel-owned and setup-script shells.
+-            drawerTerminalIds: [
+-              ...new Set([...terminalUiState.terminalIds, ...activeServerOrderedTerminalIds]),
+-            ],
+-            activeTerminalId: terminalUiState.activeTerminalId,
+-            panelTerminalIds,
+-            runningTerminalIds,
+-            closingTerminalIds: activeThreadRef ? closingTerminalIds(activeThreadRef) : [],
+-          });
+     const targetWorktreePath = options?.worktreePath ?? activeThread.worktreePath ?? null;
+-
+     setTerminalUiLaunchContext({
+       threadId: activeThreadId,
+       cwd: targetCwd,
+@@ -256,16 +168,10 @@
+     }
+ 
+     const launched = terminalActions.launchTerminal({
+-      // The drawer opens with the target already placed: opening it empty would claim
+-      // DEFAULT_THREAD_TERMINAL_ID, which a right-panel terminal may already own.
+       place: (terminalId) =>
+-        reusableTerminalId === null
+-          ? storeNewTerminal(activeThreadRef, terminalId)
+-          : storeEnsureTerminal(activeThreadRef, terminalId, { open: true }),
+-      ...(reusableTerminalId === null
+-        ? { size: { cols: SCRIPT_TERMINAL_COLS, rows: SCRIPT_TERMINAL_ROWS } }
+-        : { terminalId: reusableTerminalId }),
++        useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId),
+       location: { cwd: targetCwd, worktreePath: targetWorktreePath },
++      size: { cols: SCRIPT_TERMINAL_COLS, rows: SCRIPT_TERMINAL_ROWS },
+       stopOnSettle: script.stopOnSettle ?? false,
+       ...(options?.env ? { extraEnv: options.env } : {}),
+     });
+@@ -334,17 +240,7 @@
+     );
+   };
+   const runShellCommandStable = useStableCallback(runShellCommand);
+-  const addTerminalSurface = () => {
+-    if (!activeThreadRef) return;
+-    const launched = terminalActions.launchTerminal({
+-      place: (terminalId) =>
+-        useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId),
+-    });
+-    if (!launched) return;
+-    focusTerminal(activeThreadRef, launched.terminalId);
+-    void launched.result;
+-  };
+-  const addTerminalSurfaceStable = useStableCallback(addTerminalSurface);
++
+   const splitPanelTerminal = (direction: "horizontal" | "vertical" = "horizontal") => {
+     if (
+       !activeThreadRef ||
+@@ -385,21 +281,10 @@
+     );
+     if (!surface) return;
+     terminalActions.closeTerminalSession(terminalId, target);
+-    storeCloseTerminal(target, terminalId);
+     store.closeTerminal(target, surface.id, terminalId);
+     focusActivePanelTerminal(target);
+   };
+   const closePanelTerminalStable = useStableCallback(closePanelTerminal);
+-  const requestCloseTerminal = (terminalId: string) => {
+-    if (!hasTerminalWriteAccess()) return;
+-    const label = activeTerminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
+-    void confirmTerminalClose([label], view).then((confirmed) => {
+-      if (confirmed && readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
+-        closeTerminal(terminalId);
+-      }
+-    });
+-  };
+-  const requestCloseTerminalStable = useStableCallback(requestCloseTerminal);
+   const requestClosePanelTerminal = (terminalId: string) => {
+     if (!hasTerminalWriteAccess()) return;
+     const label = activeTerminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
+@@ -410,18 +295,11 @@
+     });
+   };
+   const requestClosePanelTerminalStable = useStableCallback(requestClosePanelTerminal);
+-  const openTerminalIfClosed = () => {
+-    if (!terminalUiState.terminalOpen) setTerminalOpen(true);
+-  };
+-  // A focused right-panel terminal takes the split/new/close chords; otherwise they act on the drawer.
++
++  // A focused right-panel terminal takes the split/new/close chords; terminal.toggle shows or
++  // hides its surface in the side panel.
+   const shortcuts = {
+     "terminal.toggle": () => {
+-      if (
+-        !terminalUiState.terminalOpen &&
+-        !readEnvironmentScope(environmentId, AuthTerminalReadScope) &&
+-        !hasTerminalWriteAccess()
+-      )
+-        return false;
+       toggleTerminalVisibility();
+     },
+     "terminal.previous": ({ terminalFocusOwner }) => {
+@@ -434,15 +312,13 @@
+     },
+     "terminal.split": ({ terminalFocusOwner }) => {
+       if (!hasTerminalWriteAccess()) return false;
+-      if (terminalFocusOwner === "right-panel") return void splitPanelTerminal();
+-      openTerminalIfClosed();
+-      splitTerminal();
++      if (terminalFocusOwner !== "right-panel") return false;
++      void splitPanelTerminal();
+     },
+     "terminal.splitVertical": ({ terminalFocusOwner }) => {
+       if (!hasTerminalWriteAccess()) return false;
+-      if (terminalFocusOwner === "right-panel") return void splitPanelTerminal("vertical");
+-      openTerminalIfClosed();
+-      splitTerminal("vertical");
++      if (terminalFocusOwner !== "right-panel") return false;
++      void splitPanelTerminal("vertical");
+     },
+     "terminal.close": ({ terminalFocusOwner }) => {
+       if (!hasTerminalWriteAccess()) return false;
+@@ -450,13 +326,12 @@
+         requestClosePanelTerminal(activeRightPanelSurface.activeTerminalId);
+         return;
+       }
+-      if (terminalUiState.terminalOpen) requestCloseTerminal(terminalUiState.activeTerminalId);
++      return false;
+     },
+     "terminal.new": ({ terminalFocusOwner }) => {
+       if (!hasTerminalWriteAccess()) return false;
+       if (terminalFocusOwner === "right-panel") return void addTerminalSurface();
+-      openTerminalIfClosed();
+-      createNewTerminal();
++      addTerminalSurface();
+     },
+   } satisfies ChatShortcutCommands;
+   return {
+@@ -465,16 +340,12 @@
+     addTerminalContextToDraftStable,
+     addTerminalSurfaceStable,
+     closePanelTerminalStable,
+-    createNewTerminalStable,
+     lastInvokedScriptByProjectId,
+     requestClosePanelTerminalStable,
+-    requestCloseTerminalStable,
+     runProjectScriptStable,
+     runShellCommandStable,
+-    setTerminalOpenStable,
+     splitPanelTerminalStable,
+     splitPanelTerminalVerticalStable,
+-    splitTerminalStable,
+     toggleTerminalVisibilityStable,
+   };
+ }
+diff --git a/apps/web/src/components/chat/useWorktreeSetup.ts b/apps/web/src/components/chat/useWorktreeSetup.ts
+--- a/apps/web/src/components/chat/useWorktreeSetup.ts
++++ b/apps/web/src/components/chat/useWorktreeSetup.ts
+@@ -15,7 +15,7 @@
+ import { threadEnvironment } from "../../state/threads";
+ import { useAtomCommand } from "../../state/use-atom-command";
+ import { vcsEnvironment } from "../../state/vcs";
+-import { useTerminalUiStateStore } from "../../terminalUiStateStore";
++import { useRightPanelStore } from "../../rightPanelStore";
+ import type { Thread } from "../../types";
+ import { focusTerminal } from "../../lib/terminalFocus";
+ import {
+@@ -58,7 +58,6 @@
+     reportFailure: false,
+   });
+   const retryWorkspacePreparation = useAtomCommand(threadEnvironment.retryWorkspacePreparation);
+-  const storeEnsureTerminal = useTerminalUiStateStore((state) => state.ensureTerminal);
+   const [startedSetup, setStartedSetup] = useState<{
+     readonly environmentId: EnvironmentId;
+     readonly threadId: ThreadId;
+@@ -201,7 +200,7 @@
+     worktreeSetup && threadRef && worktreeSetup.threadId === threadRef.threadId ? threadRef : null;
+   const openSetupTerminal = setupThreadRef
+     ? (terminalId: string) => {
+-        storeEnsureTerminal(setupThreadRef, terminalId, { open: true, active: true });
++        useRightPanelStore.getState().openTerminal(setupThreadRef, terminalId);
+         focusTerminal(setupThreadRef, terminalId);
+       }
+     : null;
+diff --git a/apps/web/src/components/issue/IssuesPage.tsx b/apps/web/src/components/issue/IssuesPage.tsx
 --- a/apps/web/src/components/issue/IssuesPage.tsx
 +++ b/apps/web/src/components/issue/IssuesPage.tsx
 @@ -773,7 +773,10 @@
@@ -450,7 +1553,25 @@
            <WorkspacePageHeader
              electron={isElectron}
              reserveNativeControls={!rightPanelState.isOpen}
-@@ -811,7 +814,10 @@
+@@ -792,11 +795,7 @@
+               data-workspace-titlebar-controls
+             >
+               <PanelLayoutControls
+-                showTerminalControl={false}
+                 showThreadPanelControl={false}
+-                terminalAvailable={false}
+-                terminalOpen={false}
+-                terminalShortcutLabel={null}
+                 threadPanelOpen={false}
+                 threadPanelPresentation="inline"
+                 threadPanelShortcutLabel={null}
+@@ -805,13 +804,15 @@
+                 rightPanelOpen={rightPanelState.isOpen}
+                 rightPanelShortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggle")}
+                 rightPanelUnavailableLabel={gt`Select an issue first`}
+-                onToggleTerminal={() => undefined}
+                 onToggleRightPanel={toggleRightPanel}
+               />
              </div>
            </WorkspacePageHeader>
  
@@ -462,6 +1583,23 @@
              <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
                <div className="flex flex-wrap items-center gap-2">
                  <div className="min-w-0 basis-full @lg/issue-list:min-w-48 @lg/issue-list:basis-0 @lg/issue-list:flex-1">
+@@ -913,6 +914,7 @@
+             previewSessions={EMPTY_RECORD}
+             desktopByTabId={EMPTY_RECORD}
+             terminalLabelsById={EMPTY_MAP}
++            terminalAvailable={false}
+             onActivate={(surface) => {
+               useRightPanelStore.getState().activateSurface(rightPanelRef, surface.id);
+               selectSurfaceInUrl(surface);
+@@ -949,7 +951,6 @@
+             onAddPullRequests={() => undefined}
+             onAddDevice={() => undefined}
+             browserAvailable={false}
+-            terminalAvailable={false}
+             diffAvailable={false}
+             filesAvailable={false}
+             pullRequestAvailable={false}
+diff --git a/apps/web/src/components/pullRequest/PullRequestsColumn.tsx b/apps/web/src/components/pullRequest/PullRequestsColumn.tsx
 --- a/apps/web/src/components/pullRequest/PullRequestsColumn.tsx
 +++ b/apps/web/src/components/pullRequest/PullRequestsColumn.tsx
 @@ -176,6 +176,7 @@
@@ -480,6 +1618,46 @@
          className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
        >
          <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
+diff --git a/apps/web/src/components/pullRequest/PullRequestsPage.tsx b/apps/web/src/components/pullRequest/PullRequestsPage.tsx
+--- a/apps/web/src/components/pullRequest/PullRequestsPage.tsx
++++ b/apps/web/src/components/pullRequest/PullRequestsPage.tsx
+@@ -1322,11 +1322,7 @@
+   );
+   const panelToggleControls = (
+     <PanelLayoutControls
+-      showTerminalControl={false}
+       showThreadPanelControl={false}
+-      terminalAvailable={false}
+-      terminalOpen={false}
+-      terminalShortcutLabel={null}
+       threadPanelOpen={false}
+       threadPanelPresentation="inline"
+       threadPanelShortcutLabel={null}
+@@ -1335,7 +1331,6 @@
+       rightPanelOpen={rightPanelState.isOpen}
+       rightPanelShortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggle")}
+       rightPanelUnavailableLabel={gt`Select a pull request first`}
+-      onToggleTerminal={() => undefined}
+       onToggleRightPanel={toggleRightPanel}
+     />
+   );
+@@ -1709,6 +1704,7 @@
+             previewSessions={EMPTY_PREVIEW_SESSIONS}
+             desktopByTabId={EMPTY_PREVIEW_DESKTOP_STATE}
+             terminalLabelsById={EMPTY_TERMINAL_LABELS}
++            terminalAvailable={false}
+             onActivate={(surface) => {
+               if (surface.kind === "pull-request") activateSurface(surface);
+             }}
+@@ -1735,7 +1731,6 @@
+             onAddPullRequests={() => undefined}
+             onAddDevice={() => undefined}
+             browserAvailable={false}
+-            terminalAvailable={false}
+             diffAvailable={false}
+             filesAvailable={false}
+             pullRequestAvailable={false}
+diff --git a/apps/web/src/components/settings/AddEnvironmentDialog.tsx b/apps/web/src/components/settings/AddEnvironmentDialog.tsx
 --- a/apps/web/src/components/settings/AddEnvironmentDialog.tsx
 +++ b/apps/web/src/components/settings/AddEnvironmentDialog.tsx
 @@ -33,6 +33,7 @@
@@ -538,6 +1716,7 @@
        </DialogPopup>
      </Dialog>
    );
+diff --git a/apps/web/src/components/settings/ThemeImportDialog.tsx b/apps/web/src/components/settings/ThemeImportDialog.tsx
 --- a/apps/web/src/components/settings/ThemeImportDialog.tsx
 +++ b/apps/web/src/components/settings/ThemeImportDialog.tsx
 @@ -26,7 +26,14 @@
@@ -806,6 +1985,7 @@
 +    </>
    );
  }
+diff --git a/apps/web/src/components/settings/ThemeSettings.tsx b/apps/web/src/components/settings/ThemeSettings.tsx
 --- a/apps/web/src/components/settings/ThemeSettings.tsx
 +++ b/apps/web/src/components/settings/ThemeSettings.tsx
 @@ -23,6 +23,7 @@
@@ -824,6 +2004,175 @@
    GROVE_THEME,
    OCEAN_THEME,
    EMBER_THEME,
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -1,6 +1,6 @@
+ import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+ import type { ReactNode } from "react";
+-import { T, useGT } from "gt-react";
++import { useGT } from "gt-react";
+ import { memo } from "react";
+ import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+ 
+@@ -38,7 +38,6 @@
+ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
+ import { readIssueListPreferences } from "../issue/issueListPreferences";
+ import { IssueGlyph } from "../issue/issuePresentation";
+-import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
+ import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+@@ -215,17 +214,25 @@
+ function SidebarUtilityItem({
+   icon,
+   label,
++  active = false,
+   onClick,
+ }: {
+   icon: ReactNode;
+   label: string;
++  active?: boolean;
+   onClick: () => void;
+ }) {
+   return (
+     <SidebarMenuItem className="shrink-0">
+       <SharedTooltipTrigger
+         render={
+-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
++          <SidebarMenuButton
++            aria-label={label}
++            data-utility-route={active ? "active" : undefined}
++            isActive={active}
++            onClick={onClick}
++            size="icon"
++          >
+             {icon}
+           </SidebarMenuButton>
+         }
+@@ -237,12 +244,9 @@
+ 
+ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+   const navigate = useNavigate();
+-  const navigateToMainApp = useNavigateToMainApp();
+   const gt = useGT();
+   const { isMobile, setOpenMobile } = useSidebarMobile();
+-  const isOnUtilityPage = useLocation({
+-    select: (location) => isSidebarUtilityPage(location.pathname),
+-  });
++  const pathname = useLocation({ select: (location) => location.pathname });
+   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
+   const pullRequestsSupported = usePullRequestsSupported();
+   const issuesSupported = useIssuesSupported();
+@@ -275,63 +279,54 @@
+     void navigate({ to: "/usage" });
+   };
+ 
+-  const handleBackClick = () => {
+-    closeMobileSidebar();
+-    void navigateToMainApp();
+-  };
++  const settingsActive = pathname === "/settings" || pathname.startsWith("/settings/");
++  const pullRequestsActive = pathname === "/pull-requests";
++  const issuesActive = pathname === "/issues";
++  const usageActive = pathname === "/usage";
+ 
+   return (
+     // Keep room for undo and updates at the minimum sidebar width.
+     <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+-      {isOnUtilityPage ? (
+-        <SidebarMenuItem className="min-w-0 flex-1">
+-          <SidebarMenuButton onClick={handleBackClick}>
+-            <ArrowLeftIcon />
+-            <span>
+-              <T>Back</T>
+-            </span>
+-          </SidebarMenuButton>
+-        </SidebarMenuItem>
+-      ) : (
+-        <>
+-          <SidebarUtilityItem
+-            icon={
+-              <>
+-                <SettingsIcon />
+-                {hasMcpFailures ? (
+-                  <span
+-                    aria-hidden
+-                    className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+-                  />
+-                ) : null}
+-              </>
+-            }
+-            label={gt`Settings`}
+-            onClick={handleSettingsClick}
+-          />
+-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+-            <SidebarUtilityItem
+-              icon={<PullRequestGlyph.pullRequest />}
+-              label={gt`Pull requests`}
+-              onClick={handlePullRequestsClick}
+-            />
+-          ) : null}
+-          {issuesSupported && !hiddenEntries.includes("issues") ? (
+-            <SidebarUtilityItem
+-              icon={<IssueGlyph.issue />}
+-              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
+-              onClick={handleIssuesClick}
+-            />
+-          ) : null}
+-          {!hiddenEntries.includes("usage") ? (
+-            <SidebarUtilityItem
+-              icon={<ChartNoAxesColumnIcon />}
+-              label={gt`Usage`}
+-              onClick={handleUsageClick}
+-            />
+-          ) : null}
+-        </>
+-      )}
++      <SidebarUtilityItem
++        active={settingsActive}
++        icon={
++          <>
++            <SettingsIcon />
++            {hasMcpFailures ? (
++              <span
++                aria-hidden
++                className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
++              />
++            ) : null}
++          </>
++        }
++        label={gt`Settings`}
++        onClick={handleSettingsClick}
++      />
++      {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
++        <SidebarUtilityItem
++          active={pullRequestsActive}
++          icon={<PullRequestGlyph.pullRequest />}
++          label={gt`Pull requests`}
++          onClick={handlePullRequestsClick}
++        />
++      ) : null}
++      {issuesSupported && !hiddenEntries.includes("issues") ? (
++        <SidebarUtilityItem
++          active={issuesActive}
++          icon={<IssueGlyph.issue />}
++          label={gt({ context: "sidebar link to the list of issues" })`Issues`}
++          onClick={handleIssuesClick}
++        />
++      ) : null}
++      {!hiddenEntries.includes("usage") ? (
++        <SidebarUtilityItem
++          active={usageActive}
++          icon={<ChartNoAxesColumnIcon />}
++          label={gt`Usage`}
++          onClick={handleUsageClick}
++        />
++      ) : null}
+       <SidebarThreadUndoNotice />
+       <SidebarUpdatePill />
+       <SidebarHostPressureWarning />
+diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
 --- a/apps/web/src/components/sidebar/mainAppLocation.ts
 +++ b/apps/web/src/components/sidebar/mainAppLocation.ts
 @@ -6,17 +6,13 @@
@@ -847,6 +2196,7 @@
    );
  }
  
+diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/components/usage/UsagePage.tsx
 --- a/apps/web/src/components/usage/UsagePage.tsx
 +++ b/apps/web/src/components/usage/UsagePage.tsx
 @@ -1,8 +1,9 @@
@@ -1131,6 +2481,7 @@
    );
  }
  
+diff --git a/apps/web/src/components/usage/usageProviders.ts b/apps/web/src/components/usage/usageProviders.ts
 --- a/apps/web/src/components/usage/usageProviders.ts
 +++ b/apps/web/src/components/usage/usageProviders.ts
 @@ -33,7 +33,7 @@
@@ -1157,6 +2508,7 @@
      driverKind: ProviderDriverKind.make("muse"),
    },
  } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
+diff --git a/apps/web/src/hooks/useHiddenNavigationEntries.ts b/apps/web/src/hooks/useHiddenNavigationEntries.ts
 --- a/apps/web/src/hooks/useHiddenNavigationEntries.ts
 +++ b/apps/web/src/hooks/useHiddenNavigationEntries.ts
 @@ -3,7 +3,7 @@
@@ -1168,6 +2520,85 @@
  
  export function useHiddenNavigationEntries() {
    return useLocalStorage(
+diff --git a/apps/web/src/lib/revealThreadTerminal.ts b/apps/web/src/lib/revealThreadTerminal.ts
+--- a/apps/web/src/lib/revealThreadTerminal.ts
++++ b/apps/web/src/lib/revealThreadTerminal.ts
+@@ -1,20 +1,13 @@
+ import type { ScopedThreadRef } from "@t3tools/contracts";
+ 
+-import {
+-  selectThreadRightPanelState,
+-  useRightPanelStore,
+-  withoutConversationSurfaces,
+-} from "../rightPanelStore";
+-import { useTerminalUiStateStore } from "../terminalUiStateStore";
+-import { isThreadPoppedOut } from "../threadPopoutStore";
+-import { closeRightPanel } from "./closeRightPanel";
++import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
+ import { focusTerminalOnNavigation } from "./terminalFocus";
+ 
+ /** `sheetLayout`: whether the window that shows the thread draws its panel as a sheet. */
+ export function revealThreadTerminal(
+   threadRef: ScopedThreadRef,
+   terminalId: string,
+-  options: { readonly sheetLayout: boolean },
++  _options: { readonly sheetLayout: boolean },
+ ) {
+   const panels = useRightPanelStore.getState();
+   const stored = selectThreadRightPanelState(panels.byThreadKey, threadRef);
+@@ -27,22 +20,7 @@
+     focusTerminalOnNavigation(threadRef, terminalId);
+     return;
+   }
+-  // The drawer is in the chat column: a maximized panel hides it and a sheet covers it. A pop-out
+-  // draws no conversation tabs, so a stored panel that holds only those is not in the way.
+-  const shown = isThreadPoppedOut(threadRef) ? withoutConversationSurfaces(stored) : stored;
+-  if (shown.isOpen) {
+-    if (options.sheetLayout) {
+-      closeRightPanel(
+-        threadRef,
+-        shown.surfaces.find((surface) => surface.id === shown.activeSurfaceId) ?? null,
+-      );
+-    } else if (shown.maximized) {
+-      panels.setMaximized(threadRef, false);
+-    }
+-  }
+-  useTerminalUiStateStore.getState().ensureTerminal(threadRef, terminalId, {
+-    open: true,
+-    active: true,
+-  });
++  // No bottom drawer: open the stored terminal as a right-panel surface.
++  panels.openTerminal(threadRef, terminalId);
+   focusTerminalOnNavigation(threadRef, terminalId);
+ }
+diff --git a/apps/web/src/terminalUiStateStore.ts b/apps/web/src/terminalUiStateStore.ts
+--- a/apps/web/src/terminalUiStateStore.ts
++++ b/apps/web/src/terminalUiStateStore.ts
+@@ -37,10 +37,11 @@
+   const candidate = persistedState as PersistedTerminalUiStateStoreState;
+   const persistedUiStateByThreadKey =
+     candidate.terminalUiStateByThreadKey ?? candidate.terminalStateByThreadKey ?? {};
++  // The bottom terminal drawer is gone, so a persisted open drawer must not linger.
+   const terminalUiStateByThreadKey = Object.fromEntries(
+-    Object.entries(persistedUiStateByThreadKey).filter(([threadKey]) =>
+-      parseScopedThreadKey(threadKey),
+-    ),
++    Object.entries(persistedUiStateByThreadKey)
++      .filter(([threadKey]) => parseScopedThreadKey(threadKey))
++      .map(([threadKey, state]) => [threadKey, { ...state, terminalOpen: false }]),
+   );
+ 
+   return { terminalUiStateByThreadKey };
+@@ -830,7 +831,7 @@
+     },
+     {
+       name: TERMINAL_UI_STATE_STORAGE_KEY,
+-      version: 4,
++      version: 5,
+       storage: createJSONStorage(createTerminalUiStateStorage),
+       migrate: migratePersistedTerminalUiStateStoreState,
+       partialize: (state) => ({
+diff --git a/apps/web/src/themePalette.ts b/apps/web/src/themePalette.ts
 --- a/apps/web/src/themePalette.ts
 +++ b/apps/web/src/themePalette.ts
 @@ -43,6 +43,7 @@
@@ -1222,6 +2653,7 @@
      null
    );
  }
+diff --git a/packages/shared/src/themePalettes.ts b/packages/shared/src/themePalettes.ts
 --- a/packages/shared/src/themePalettes.ts
 +++ b/packages/shared/src/themePalettes.ts
 @@ -918,6 +918,166 @@
@@ -1385,9 +2817,135 @@
 +      },
 +    },
 +  },
-+  css: '/* Cursor Crimson: Cursor 3.35 dark geometry, a darker shell, and one floating thread card. */\n:root.dark {\n  --cursor-crimson-outer: #070707;\n  --cursor-crimson-card: #0f0f0f;\n  --control-radius: 0.375rem;\n  --sidebar-content-inset: 0.375rem;\n  --sidebar-row-content-inset: 0.5rem;\n  --sidebar-control-gap: 0.5rem;\n  --workspace-topbar-height: 40px;\n  --chat-content-max-width: 52.5rem;\n}\n.wco.dark {\n  --workspace-topbar-height: max(40px, env(titlebar-area-height, 40px));\n}\n\n/* No motion: dialogs, menus, popovers, hovers and panels all switch instantly. */\nhtml.dark[data-theme-id="cursor-crimson"] *,\nhtml.dark[data-theme-id="cursor-crimson"] *::before,\nhtml.dark[data-theme-id="cursor-crimson"] *::after {\n  transition-duration: 0s !important;\n  transition-delay: 0s !important;\n  animation-duration: 0s !important;\n  animation-delay: 0s !important;\n  scroll-behavior: auto !important;\n}\n\n/* Sidebar sits on the outer canvas; its hard edge rule is gone. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="sidebar-container"] {\n  border-right: 0 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="sidebar-inner"] {\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\n\n/* Thread route: the outer canvas frames a header and one rounded card below it. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"]:has([data-chat-column]) {\n  padding: 0 10px 10px !important;\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-view-root],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-column] {\n  background-color: transparent !important;\n}\n\n/* Header: on the outer canvas, aligned to the card edges. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] {\n  background-color: transparent !important;\n  padding-inline: 0.75rem;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] .text-sm {\n  font-size: 13px !important;\n  line-height: 18px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-workspace-titlebar-controls] {\n  position: absolute !important;\n  top: 0 !important;\n  right: 0.75rem !important;\n  height: 100% !important;\n  margin: 0 !important;\n}\n\n/* Desktop renders the panel toggles at the root, outside the header. Keep them on the header row. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-view-root] > [data-workspace-titlebar-controls] {\n  top: 0 !important;\n  right: calc(var(--workspace-controls-right, 0.75rem) + 10px) !important;\n  height: var(--workspace-topbar-height) !important;\n  margin: 0 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="toggle"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control] {\n  background-color: transparent !important;\n  border-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control][data-pressed] {\n  background-color: #f5f5f51a !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="toggle"]:hover:not([data-pressed]):not([aria-pressed="true"]) {\n  background-color: #f5f5f514 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="separator"] {\n  background-color: #f5f5f514 !important;\n}\n\n/* The live thread (messages and composer) is the card, starting below the header. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-canvas] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  box-shadow: 0 16px 40px -24px rgb(0 0 0 / 90%) !important;\n  overflow: hidden !important;\n}\n\n/* Sidebar rhythm: 6px gutters, 30px rows, cards padded once and indents left intact. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-sidebar-row] {\n  gap: 8px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-slim"] {\n  height: 30px !important;\n  min-height: 30px !important;\n  padding: 0 8px !important;\n  border-radius: 6px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-folder"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-outline"] {\n  height: auto !important;\n  min-height: 30px !important;\n  padding-block: 0 !important;\n  border-radius: 6px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-card"] {\n  height: auto !important;\n  min-height: 0 !important;\n  padding: 0 !important;\n  border-radius: 8px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-card"] > div {\n  height: auto !important;\n  min-height: 0 !important;\n  padding: 6px 8px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-sidebar-row] .text-sm {\n  font-size: 13px !important;\n  line-height: 18px !important;\n}\n/* Thread group headings follow the same compact row rhythm. */\nhtml.dark[data-theme-id="cursor-crimson"] li:has(> [data-sidebar-row^="group:"]) {\n  height: 32px !important;\n  margin-top: 2px !important;\n  padding-top: 2px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-row^="group:"] {\n  font-size: 13px !important;\n}\n/* Working, Snoozed and Settled shelf headers get a little air above them. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-testid="sidebar-working-header"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-testid="sidebar-snoozed-header"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-testid="sidebar-settled-header"] {\n  height: 30px !important;\n  margin-top: 4px !important;\n}\n.dark .chat-markdown {\n  font-size: 15px !important;\n  line-height: 24px !important;\n}\n.dark [data-user-message-bubble] {\n  border-radius: 12px !important;\n}\n.dark [data-slot="composer-host"],\n.dark [data-chat-composer-main-surface],\n.dark [data-chat-composer-surface] {\n  border-radius: 12px !important;\n}\n.dark .text-primary {\n  color: #e54861;\n}\n\n/* Active inputs share one crimson fill and white ink. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"] {\n  background-color: #dc143c !important;\n  border-color: #dc143c !important;\n  color: #ffffff !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed] svg,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"] svg {\n  color: #ffffff !important;\n  opacity: 1 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"]:hover {\n  background-color: #e5284f !important;\n}\n\n/* Terminal drawer is its own card, separated from the thread card. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-column] [data-thread-terminal-drawer][data-terminal-owner="drawer"] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow: hidden !important;\n}\n\n/* Panel toggles in the top bar stay quiet ghost icons: muted at rest, white when active. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"] {\n  background-color: transparent !important;\n  border-color: transparent !important;\n  color: #8f8f8f !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"] svg {\n  color: inherit !important;\n  opacity: 1 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"][aria-pressed="true"] {\n  background-color: transparent !important;\n  color: #f5f5f5 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"]:hover {\n  background-color: #f5f5f514 !important;\n  color: #f5f5f5 !important;\n}\n\n/* Every dialog footer is the same lighter action band, whatever its variant. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="dialog-footer"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="alert-dialog-footer"] {\n  background-color: #1b1b1b !important;\n  border-top: 1px solid #f5f5f514 !important;\n  padding: 16px 24px !important;\n  border-bottom-left-radius: calc(var(--radius-2xl) - 1px) !important;\n  border-bottom-right-radius: calc(var(--radius-2xl) - 1px) !important;\n}\n\n/* Right-hand panel: its top bar shares the header row, and its content is a card aligned with the thread card. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"] [data-preview-panel-mode="inline"] {\n  margin-left: 8px !important;\n  width: calc(var(--resizable-width) - 8px) !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  background-color: transparent !important;\n  overflow: visible !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"] [data-preview-panel-mode="inline"][data-preview-panel-maximized="true"] {\n  margin-left: 0 !important;\n  width: 100% !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] [data-right-panel-tabbar] {\n  background-color: transparent !important;\n  padding-inline: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] [data-right-panel-surface-content] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow: hidden !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) {\n  width: 100% !important;\n  height: 100% !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) > div {\n  width: 100% !important;\n}\n\n/* Everything you can press shows the pointer cursor. */\nhtml.dark[data-theme-id="cursor-crimson"] :is(\n  button:not(:disabled):not([aria-disabled="true"]),\n  [role="button"]:not([aria-disabled="true"]),\n  [role="menuitem"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="menuitemcheckbox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="menuitemradio"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="option"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="tab"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="switch"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="checkbox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="radio"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="combobox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="slider"]:not([aria-disabled="true"]):not([data-disabled]),\n  a[href],\n  summary,\n  label[for],\n  select:not(:disabled),\n  input[type="button"]:not(:disabled),\n  input[type="submit"]:not(:disabled),\n  input[type="reset"]:not(:disabled),\n  input[type="file"]:not(:disabled),\n  input[type="checkbox"]:not(:disabled),\n  input[type="radio"]:not(:disabled),\n  [data-slot="select-trigger"]:not([data-disabled]),\n  [data-slot="select-item"]:not([data-disabled]),\n  [data-slot="menu-trigger"]:not([disabled]):not([data-disabled]),\n  [data-slot="menu-item"]:not([data-disabled]),\n  [data-slot="popover-trigger"]:not([disabled]),\n  [data-slot="toggle"]:not([disabled]):not([data-disabled]),\n  [data-slot="toggle-group-item"]:not([disabled]),\n  [data-slot="switch"]:not([data-disabled]):not([aria-disabled="true"]),\n  [data-slot="checkbox"]:not([data-disabled]):not([disabled]),\n  [data-slot="tab"]:not([aria-disabled="true"]):not([data-disabled])\n) {\n  cursor: pointer !important;\n}\n\n/* Issues, Pull requests and Usage pages use the same header row + inset card frame as the thread. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"]:has([data-page-column]) {\n  padding: 0 10px 10px !important;\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-column] {\n  background-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-column] > header {\n  padding-inline: 0.75rem !important;\n  background-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-card] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow-x: hidden !important;\n  overflow-y: auto !important;\n  -webkit-mask-image: none !important;\n  mask-image: none !important;\n}\n',
++  css: '/* Cursor Crimson: Cursor 3.35 dark geometry, a darker shell, and one floating thread card. */\n:root.dark {\n  --cursor-crimson-outer: #070707;\n  --cursor-crimson-card: #0f0f0f;\n  --control-radius: 0.375rem;\n  --sidebar-content-inset: 0.5rem;\n  --sidebar-row-content-inset: 0.5rem;\n  --sidebar-control-gap: 0.5rem;\n  --workspace-topbar-height: 40px;\n  --chat-content-max-width: 52.5rem;\n}\n.wco.dark {\n  --workspace-topbar-height: max(40px, env(titlebar-area-height, 40px));\n}\n\n/* No motion: dialogs, menus, popovers, hovers and panels all switch instantly. */\nhtml.dark[data-theme-id="cursor-crimson"] *,\nhtml.dark[data-theme-id="cursor-crimson"] *::before,\nhtml.dark[data-theme-id="cursor-crimson"] *::after {\n  transition-duration: 0s !important;\n  transition-delay: 0s !important;\n  animation-duration: 0s !important;\n  animation-delay: 0s !important;\n  scroll-behavior: auto !important;\n}\n\n/* Sidebar sits on the outer canvas; its hard edge rule is gone. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="sidebar-container"] {\n  border-right: 0 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="sidebar-inner"] {\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\n\n/* Thread route: the outer canvas frames a header and one rounded card below it. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"]:has([data-chat-column]) {\n  padding: 0 10px 10px !important;\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-view-root],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-column] {\n  background-color: transparent !important;\n}\n\n/* Header: on the outer canvas, aligned to the card edges. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] {\n  background-color: transparent !important;\n  padding-right: 0.75rem;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-state="expanded"] [data-chat-header] {\n  padding-left: 0.75rem;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] .text-sm {\n  font-size: 13px !important;\n  line-height: 18px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-workspace-titlebar-controls] {\n  position: absolute !important;\n  top: 0 !important;\n  right: 0.75rem !important;\n  height: 100% !important;\n  margin: 0 !important;\n}\n\n/* Desktop renders the panel toggles at the root, outside the header. Keep them on the header row. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-view-root] > [data-workspace-titlebar-controls] {\n  top: 0 !important;\n  right: calc(var(--workspace-controls-right, 0.75rem) + 10px) !important;\n  height: var(--workspace-topbar-height) !important;\n  margin: 0 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="toggle"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control] {\n  background-color: transparent !important;\n  border-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control][data-pressed] {\n  background-color: #f5f5f51a !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="toggle"]:hover:not([data-pressed]):not([aria-pressed="true"]) {\n  background-color: #f5f5f514 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="separator"] {\n  background-color: #f5f5f514 !important;\n}\n\n/* The live thread (messages and composer) is the card, starting below the header. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-canvas] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  box-shadow: 0 16px 40px -24px rgb(0 0 0 / 90%) !important;\n  overflow: hidden !important;\n}\n\n/* Sidebar rhythm: 32px single-line rows, tree indents and connector geometry left intact. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-slim"] {\n  height: 32px !important;\n  min-height: 32px !important;\n  padding-inline: var(--sidebar-row-content-inset) !important;\n  border-radius: 6px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-card"] {\n  border-radius: 8px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-sidebar-row] .text-sm {\n  font-size: 13px !important;\n  line-height: 18px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-row^="group:"] {\n  font-size: 13px !important;\n}\n.dark .chat-markdown {\n  font-size: 15px !important;\n  line-height: 24px !important;\n}\n.dark [data-user-message-bubble] {\n  border-radius: 12px !important;\n}\n.dark [data-slot="composer-host"],\n.dark [data-chat-composer-main-surface],\n.dark [data-chat-composer-surface] {\n  border-radius: 12px !important;\n}\n.dark .text-primary {\n  color: #e54861;\n}\n\n/* Active inputs share one crimson fill and white ink. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"] {\n  background-color: #dc143c !important;\n  border-color: #dc143c !important;\n  color: #ffffff !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed] svg,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"] svg {\n  color: #ffffff !important;\n  opacity: 1 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"]:hover {\n  background-color: #e5284f !important;\n}\n\n/* Panel toggles in the top bar stay quiet ghost icons: muted at rest, white when active. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"] {\n  background-color: transparent !important;\n  border-color: transparent !important;\n  color: #8f8f8f !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"] svg {\n  color: inherit !important;\n  opacity: 1 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"][aria-pressed="true"] {\n  background-color: transparent !important;\n  color: #f5f5f5 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"]:hover {\n  background-color: #f5f5f514 !important;\n  color: #f5f5f5 !important;\n}\n\n/* Every dialog footer is the same lighter action band, whatever its variant. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="dialog-footer"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="alert-dialog-footer"] {\n  background-color: #1b1b1b !important;\n  border-top: 1px solid #f5f5f514 !important;\n  padding: 16px 24px !important;\n  border-bottom-left-radius: calc(var(--radius-2xl) - 1px) !important;\n  border-bottom-right-radius: calc(var(--radius-2xl) - 1px) !important;\n}\n\n/* Right-hand panel: its top bar shares the header row, and its content is a card aligned with the thread card. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"] [data-preview-panel-mode="inline"] {\n  margin-left: 8px !important;\n  width: calc(var(--resizable-width) - 8px) !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  background-color: transparent !important;\n  overflow: visible !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"] [data-preview-panel-mode="inline"][data-preview-panel-maximized="true"] {\n  margin-left: 0 !important;\n  width: 100% !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] [data-right-panel-tabbar] {\n  background-color: transparent !important;\n  padding-right: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-state="expanded"] [data-preview-panel-mode="inline"] [data-right-panel-tabbar] {\n  padding-left: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] [data-right-panel-surface-content] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow: hidden !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) {\n  width: 100% !important;\n  height: 100% !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) > div {\n  width: 100% !important;\n}\n\n/* Thread panes in the panel (side chat, subagents, linked threads) share the surface card. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-right-panel-surface-content]:has([data-testid="side-thread-pane"]) [data-chat-canvas] {\n  margin-top: 0 !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  background-color: transparent !important;\n  box-shadow: none !important;\n  overflow: visible !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-right-panel-surface-content]:has([data-testid="side-thread-pane"]) [data-chat-view-root],\nhtml.dark[data-theme-id="cursor-crimson"] [data-right-panel-surface-content]:has([data-testid="side-thread-pane"]) [data-chat-column] {\n  min-height: 0;\n  flex: 1;\n}\n\n/* Everything you can press shows the pointer cursor. */\nhtml.dark[data-theme-id="cursor-crimson"] :is(\n  button:not(:disabled):not([aria-disabled="true"]),\n  [role="button"]:not([aria-disabled="true"]),\n  [role="menuitem"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="menuitemcheckbox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="menuitemradio"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="option"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="tab"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="switch"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="checkbox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="radio"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="combobox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="slider"]:not([aria-disabled="true"]):not([data-disabled]),\n  a[href],\n  summary,\n  label[for],\n  select:not(:disabled),\n  input[type="button"]:not(:disabled),\n  input[type="submit"]:not(:disabled),\n  input[type="reset"]:not(:disabled),\n  input[type="file"]:not(:disabled),\n  input[type="checkbox"]:not(:disabled),\n  input[type="radio"]:not(:disabled),\n  [data-slot="select-trigger"]:not([data-disabled]),\n  [data-slot="select-item"]:not([data-disabled]),\n  [data-slot="menu-trigger"]:not([disabled]):not([data-disabled]),\n  [data-slot="menu-item"]:not([data-disabled]),\n  [data-slot="popover-trigger"]:not([disabled]),\n  [data-slot="toggle"]:not([disabled]):not([data-disabled]),\n  [data-slot="toggle-group-item"]:not([disabled]),\n  [data-slot="switch"]:not([data-disabled]):not([aria-disabled="true"]),\n  [data-slot="checkbox"]:not([data-disabled]):not([disabled]),\n  [data-slot="tab"]:not([aria-disabled="true"]):not([data-disabled])\n) {\n  cursor: pointer !important;\n}\n\n/* Issues, Pull requests and Usage pages use the same header row + inset card frame as the thread. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"]:has([data-page-column]) {\n  padding: 0 10px 10px !important;\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-column] {\n  background-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-column] > header {\n  padding-right: 0.75rem !important;\n  background-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-state="expanded"] [data-page-column] > header {\n  padding-left: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-card] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow-x: hidden !important;\n  overflow-y: auto !important;\n  -webkit-mask-image: none !important;\n  mask-image: none !important;\n}\n',
 +};
 +
  export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
    T3_CHAT_THEME,
    GROVE_THEME,
+diff --git a/apps/web/src/components/chat/ChatTerminalDrawers.tsx b/apps/web/src/components/chat/ChatTerminalDrawers.tsx
+deleted file mode 100644
+--- a/apps/web/src/components/chat/ChatTerminalDrawers.tsx
++++ /dev/null
+@@ -1,121 +0,0 @@
+-import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
+-import {
+-  parseScopedThreadKey,
+-  scopedThreadKey,
+-  scopeThreadRef,
+-} from "@t3tools/client-runtime/environment";
+-import { useState } from "react";
+-import { useShallow } from "zustand/react/shallow";
+-import { useComposerDraftStore } from "../../composerDraftStore";
+-import { useOwnerWindow } from "../../lib/ownerWindow";
+-import type { TerminalContextSelection } from "../../lib/terminalContext";
+-import { usePanelAnimationSettings, usePanelPresence } from "../../panelAnimations";
+-import { useThreadRefs } from "../../state/entities";
+-import { useTerminalUiStateStore } from "../../terminalUiStateStore";
+-import { useThreadPopoutStore } from "../../threadPopoutStore";
+-import {
+-  MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
+-  reconcileMountedTerminalThreadIds,
+-} from "../ChatView.logic";
+-import {
+-  PersistentThreadTerminalDrawer,
+-  type PersistentTerminalLaunchContext,
+-} from "../PersistentThreadTerminals";
+-
+-interface ChatTerminalDrawersProps {
+-  readonly activeThreadKey: string | null;
+-  readonly activeTerminalOpen: boolean;
+-  readonly composerHeight: number;
+-  readonly launchContext: PersistentTerminalLaunchContext | null;
+-  readonly onTerminalOpenChange: (open: boolean) => void;
+-  readonly toggleShortcutLabel: string | undefined;
+-  readonly splitShortcutLabel: string | undefined;
+-  readonly splitVerticalShortcutLabel: string | undefined;
+-  readonly newShortcutLabel: string | undefined;
+-  readonly closeShortcutLabel: string | undefined;
+-  readonly keybindings: ResolvedKeybindingsConfig;
+-  readonly onAddTerminalContext: (selection: TerminalContextSelection) => void;
+-}
+-
+-/**
+- * Keeps terminal drawers mounted for recently open threads, so switching back to one finds its
+- * sessions as they were. A terminal has one view: a thread in its own window is mounted there
+- * only, so the main window drops its drawer and a pop-out keeps no drawer but its own.
+- */
+-export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
+-  const { activeThreadKey } = props;
+-  const openTerminalThreadKeys = useTerminalUiStateStore(
+-    useShallow((state) =>
+-      Object.entries(state.terminalUiStateByThreadKey).flatMap(
+-        ([nextThreadKey, nextTerminalUiState]) =>
+-          nextTerminalUiState.terminalOpen ? [nextThreadKey] : [],
+-      ),
+-    ),
+-  );
+-  const serverThreadRefs = useThreadRefs();
+-  const serverThreadKeys = serverThreadRefs.map(scopedThreadKey);
+-  const draftThreadsByThreadKey = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
+-  const draftThreadKeys = Object.values(draftThreadsByThreadKey).map((draftThread) =>
+-    scopedThreadKey(scopeThreadRef(draftThread.environmentId, draftThread.threadId)),
+-  );
+-  const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
+-    usePanelAnimationSettings();
+-  const activeTerminalDrawerPresence = usePanelPresence(
+-    Boolean(activeThreadKey && props.activeTerminalOpen),
+-    true,
+-    panelAnimationsActive,
+-    activeThreadKey,
+-    panelAnimationDurationMs,
+-  );
+-  const [mountedTerminalThreadKeys, setMountedTerminalThreadKeys] = useState<string[]>([]);
+-  const inMainWindow = useOwnerWindow() === window;
+-  const poppedOutThreadKeys = useThreadPopoutStore(
+-    useShallow((state) => state.popouts.map((popout) => popout.key)),
+-  );
+-  const existingOpenTerminalThreadKeys = (() => {
+-    if (!inMainWindow) return [];
+-    const existingThreadKeys = new Set<string>([...serverThreadKeys, ...draftThreadKeys]);
+-    return openTerminalThreadKeys.filter(
+-      (nextThreadKey) =>
+-        existingThreadKeys.has(nextThreadKey) && !poppedOutThreadKeys.includes(nextThreadKey),
+-    );
+-  })();
+-  const reconciledMountedTerminalThreadKeys = reconcileMountedTerminalThreadIds({
+-    currentThreadIds: mountedTerminalThreadKeys,
+-    openThreadIds: existingOpenTerminalThreadKeys,
+-    activeThreadId: activeThreadKey,
+-    activeThreadTerminalOpen: activeTerminalDrawerPresence.present,
+-    maxHiddenThreadCount: MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
+-  });
+-  if (
+-    reconciledMountedTerminalThreadKeys.length !== mountedTerminalThreadKeys.length ||
+-    reconciledMountedTerminalThreadKeys.some(
+-      (threadKey, index) => threadKey !== mountedTerminalThreadKeys[index],
+-    )
+-  ) {
+-    setMountedTerminalThreadKeys(reconciledMountedTerminalThreadKeys);
+-  }
+-  const mountedTerminalThreadRefs = mountedTerminalThreadKeys.flatMap((mountedThreadKey) => {
+-    const mountedThreadRef = parseScopedThreadKey(mountedThreadKey);
+-    return mountedThreadRef ? [{ key: mountedThreadKey, threadRef: mountedThreadRef }] : [];
+-  });
+-
+-  return mountedTerminalThreadRefs.map(({ key: mountedThreadKey, threadRef: mountedThreadRef }) => (
+-    <PersistentThreadTerminalDrawer
+-      key={mountedThreadKey}
+-      threadRef={mountedThreadRef}
+-      threadId={mountedThreadRef.threadId}
+-      active={mountedThreadKey === activeThreadKey}
+-      composerHeight={mountedThreadKey === activeThreadKey ? props.composerHeight : 0}
+-      launchContext={mountedThreadKey === activeThreadKey ? props.launchContext : null}
+-      onTerminalOpenChange={props.onTerminalOpenChange}
+-      toggleShortcutLabel={props.toggleShortcutLabel}
+-      splitShortcutLabel={props.splitShortcutLabel}
+-      splitVerticalShortcutLabel={props.splitVerticalShortcutLabel}
+-      newShortcutLabel={props.newShortcutLabel}
+-      closeShortcutLabel={props.closeShortcutLabel}
+-      keybindings={props.keybindings}
+-      onAddTerminalContext={props.onAddTerminalContext}
+-    />
+-  ));
+-}
