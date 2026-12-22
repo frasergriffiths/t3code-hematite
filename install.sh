@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TAG="v0.1.18-nightly.20261222.6614"
 REPO_URL="${T3CODE_REPO_URL:-https://github.com/pingdotgg/t3code.git}"
-SRC="${T3CODE_CURSOR_CRIMSON_SRC:-$HOME/.t3/custom-frontends/cursor-crimson-src}"
-PATCH="$ROOT/patches/cursor-crimson.patch"
+SRC="${T3CODE_VESPER_SRC:-$HOME/.t3/custom-frontends/vesper-src}"
+PATCH="$ROOT/patches/vesper.patch"
 
 if ! command -v vp >/dev/null 2>&1; then
   echo "Vite+ (vp) is required. Install it with: curl -fsSL https://vite.plus | bash" >&2
