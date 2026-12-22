@@ -1,22 +1,22 @@
-# Vesper for T3 Code
+# Hematite for T3 Code
 
-A darker, red-accented custom frontend for the [T3 Code](https://github.com/pingdotgg/t3code) desktop app. Vesper keeps T3's behaviour, swaps the chrome for a near-black shell with one deep red accent, and turns threads, side panels and pages into aligned rounded cards.
+A darker, red-accented custom frontend for the [T3 Code](https://github.com/pingdotgg/t3code) desktop app. Hematite keeps T3's behaviour, swaps the chrome for a near-black shell with one deep red accent, and turns threads, side panels and pages into aligned rounded cards.
 
 Built for T3 Code `0.1.18-nightly.20261222.6614` (tag `v0.1.18-nightly.20261222.6614`).
 
-![Vesper running in T3 Code](docs/screenshot.png)
+![Hematite running in T3 Code](docs/screenshot.png)
 
 > Unofficial project. Not affiliated with, endorsed by, or sponsored by T3 Tools, Inc. or Anysphere, Inc. "T3 Code" and "Cursor" are trademarks of their respective owners. The patch is distributed under the MIT license carried by the upstream project.
 
 ## What it changes
 
-- **A more consistent UI, with quality-of-life clean-ups:** Vesper standardises cards, headers, dialogs, sidebar spacing, focus behaviour, utility-page navigation, terminal placement, resize handles and loading states across the app, and strips distracting motion except for the live-response shimmer and spinner. The goal is a calmer, more coherent shell rather than a reskin alone.
+- **A more consistent UI, with quality-of-life clean-ups:** Hematite standardises cards, headers, dialogs, sidebar spacing, focus behaviour, utility-page navigation, terminal placement, resize handles and loading states across the app, and strips distracting motion except for the live-response shimmer, live activity sweep and stock spinner. The goal is a calmer, more coherent shell rather than a reskin alone.
 - **Cursor 3.35 palette, one step darker:** outer canvas and sidebar `#070707`, cards and content `#0F0F0F`, text `#F5F5F5`, borders at `rgba(245, 245, 245, 0.07)`, using Cursor's translucent `#F5F5F5` overlay tiers for hover and selection.
-- **Vesper red accent:** `#DC143C` fills, `#E54861` focus and text accent, `#BE123C` hover, white ink on fills.
+- **Hematite red accent:** `#DC143C` fills, `#E54861` focus and text accent, `#BE123C` hover, white ink on fills.
 - **Exact Cursor syntax colours:** all 68 token roles the Highlights lexer can emit (comments, strings, regex, numbers, operators, keywords, functions, classes, built-in types, JSON keys, CSS selectors, Markdown and diff tokens) are mapped from Cursor 3.35.11's shipped `cursor-dark-color-theme.json` with its TextMate precedence. Alpha colours are flattened over Cursor's `#191919` editor background, and the syntax palette is left at Cursor's brightness instead of being darkened with the UI.
 - **Card layout:** the thread, right-hand panel surface and the Pull requests, Issues and Usage pages each sit in a `12px` rounded card with the same fill and border. The header stays on the outer canvas in one `40px` row, with `8px` gaps between cards and a `10px` outer frame.
-- **Quiet motion, with two useful exceptions:** dialogs, menus, popovers, hovers, panel chrome and the sidebar layout switch instantly. Collapsing or expanding Working, Snoozed, Settled or a thread group never animates rows. The live-response shimmer, live activity sweep and loading spinners stay animated, and the responding indicator uses the Thinking Orbs spinner; everything else is motion-free.
-- **Responding indicator:** while a response is in progress, the responding row sits below live reasoning and thinking rows at the bottom of the activity log. It shows a Thinking Orb, a rotating spinner verb drawn from 195 Claude Code-style verbs (brand names plus "Compacting" and "Spinning" removed), and the elapsed timer. The orb switches Thinking Orbs presets to match what the thread is doing: reasoning, searching, reading or typing in tools, using the browser or computer, waiting, retrying, compacting, background setup, or plain working. The shimmer sweep over generating text is smoother and wider, and the composer's busy button uses the same orb.
+- **Quiet motion:** dialogs, menus, popovers, hovers, panel chrome and the sidebar layout switch instantly. Collapsing or expanding Working, Snoozed, Settled or a thread group never animates rows. Only the live-response shimmer, live activity sweep and T3's stock spinner keep moving; everything else is motion-free.
+- **Stock spinner:** the busy button and loading states use T3's ordinary spinner, unchanged: no Thinking Orbs, rotating status verbs or state-specific presets. The working row is back to T3's stock label and timer, and the shimmer sweep over generating text is smoother and wider.
 - **Sidebar rhythm:** upstream tree geometry is kept intact. Single-line rows are `32px`, titles are `13px / 18px`, cards are padded once with an `8px` radius, group connector rails and folder indents stay aligned, and Working / Snoozed / Settled shelves remain pinned to the bottom when there is room. Threads with an unsent draft use a subtle red tint instead of orange. Dragging the sidebar width now matches the right-panel handle: a `1px` edge line, the `col-resize` cursor at the edge, and a red line while resizing. The sidebar collapse button is hidden while the sidebar is expanded; it appears as the expand button only when collapsed, and the top bar reserves the correct inset so the native traffic lights and expand button never overlap the breadcrumb.
 - **Settled shelf drag and drop:** drag threads to reorder them inside Settled, drag them into or out of thread groups there, and drag them between Settled, Active and Pinned. Group membership uses T3's existing server command, so it syncs across devices; the settled order is saved per device in `localStorage` under `t3code:sidebar:settled-order:v1`.
 - **Right-hand panel only:** the bottom terminal drawer is removed completely: its top-bar toggle, mount, drawer component and persisted open state are gone. Terminals, project scripts, worktree-setup terminals, terminal-status clicks and the `terminal.toggle` shortcut all use the right-hand panel terminal surface. Terminal actions (split, new, close) live in the right-panel tab bar beside the layout controls, which keeps its full reserved right inset so the terminal actions, window controls and layout controls never overlap; terminal output fills its card from the top edge with no floating bar covering it.
@@ -40,17 +40,17 @@ Built for T3 Code `0.1.18-nightly.20261222.6614` (tag `v0.1.18-nightly.20261222.
 Prerequisites: T3 Code desktop at `0.1.18-nightly.20261222.6614`, Git, and [Vite+](https://viteplus.dev/guide/) (`vp`). Node is pinned by the upstream repository.
 
 ```sh
-git clone https://github.com/frasergriffiths/t3code-vesper.git
-cd t3code-vesper
+git clone https://github.com/frasergriffiths/t3code-hematite.git
+cd t3code-hematite
 ./install.sh
 ```
 
-The script clones upstream T3 Code at the matching tag into `~/.t3/custom-frontends/vesper-src`, applies `patches/vesper.patch`, installs dependencies with `vp i`, builds `apps/web`, and prints the folder to select.
+The script clones upstream T3 Code at the matching tag into `~/.t3/custom-frontends/hematite-src`, applies `patches/hematite.patch`, installs dependencies with `vp i`, builds `apps/web`, and prints the folder to select.
 
 Then in T3 Code Desktop:
 
 1. Open **View → Use Custom Frontend…**
-2. Select `~/.t3/custom-frontends/vesper-src/apps/web/dist` (or paste its absolute path).
+2. Select `~/.t3/custom-frontends/hematite-src/apps/web/dist` (or paste its absolute path).
 3. Choose **Trust and Use**.
 
 T3 Code reloads the window. Your servers, agents, threads and connections stay as they are.
@@ -62,7 +62,7 @@ To switch back, use **View → Restore Bundled Frontend**.
 ```sh
 git clone --depth 1 --branch v0.1.18-nightly.20261222.6614 https://github.com/pingdotgg/t3code.git t3code-src
 cd t3code-src
-git apply /path/to/t3code-vesper/patches/vesper.patch
+git apply /path/to/t3code-hematite/patches/hematite.patch
 vp i
 cd apps/web
 vp build
@@ -74,30 +74,30 @@ Select `t3code-src/apps/web/dist` in **View → Use Custom Frontend…**. For li
 
 | Path | Purpose |
 | --- | --- |
-| `patches/vesper.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (42 files across web/shared: layout, theme, sidebar, terminal, responding indicator, tests and lockfile) |
+| `patches/hematite.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (33 files across web and shared: layout, theme, sidebar, terminal, syntax mapping and tests) |
 | `install.sh` | Clone, patch, build and print the frontend folder |
 | `docs/screenshot.png` | Hero screenshot of the custom frontend |
 | `docs/screenshots/` | Additional screenshots: main chat, side-panel terminal, Files, Pull requests and Settings |
 
 ## Where to customise
 
-- **Palette, syntax and theme CSS:** `packages/shared/src/themePalettes.ts` → `VESPER_THEME` (`id: "vesper"`). Colours are the 61 T3 theme roles; `css` holds the layout and behaviour overrides.
-- **Default theme routing:** `apps/web/src/themePalette.ts` maps the stock System/Light/Dark preference to `vesper`.
+- **Palette, syntax and theme CSS:** `packages/shared/src/themePalettes.ts` → `HEMATITE_THEME` (`id: "hematite"`). Colours are the 61 T3 theme roles; `css` holds the layout and behaviour overrides.
+- **Default theme routing:** `apps/web/src/themePalette.ts` maps the stock System/Light/Dark preference to `hematite`.
 - **Hidden navigation default:** `apps/web/src/hooks/useHiddenNavigationEntries.ts`.
 - **Sidebar utility nav and active state:** `apps/web/src/components/sidebar/SidebarChrome.tsx`.
 - **Sidebar toggle and collapsed top-bar layout:** `apps/web/src/components/AppSidebarLayout.tsx` and `packages/shared/src/themePalettes.ts`.
 - **Usage provider colours:** `apps/web/src/components/usage/usageProviders.ts`.
 - **Usage page layout:** `apps/web/src/components/usage/UsagePage.tsx`.
-- **Sidebar drag, resize rail, settled order and motion:** `apps/web/src/components/Sidebar.tsx`, `Sidebar.logic.ts`, `Sidebar.motion.ts`, and the sidebar resize rules in `VESPER_THEME.css`.
+- **Sidebar drag, resize rail, settled order and motion:** `apps/web/src/components/Sidebar.tsx`, `Sidebar.logic.ts`, `Sidebar.motion.ts`, and the sidebar resize rules in `HEMATITE_THEME.css`.
 - **Side-panel terminal-only flow:** `apps/web/src/components/chat/useChatTerminalActions.ts`, `PanelLayoutControls.tsx`, `ThreadTerminalDrawer.tsx`, `PersistentThreadTerminals.tsx`.
-- **Responding orb, presets and spinner verbs:** `apps/web/src/components/chat/RespondingIndicator.tsx` (uses `@yogesharc/thinking-orbs`), plus `TimelineWorkGroupRows.tsx` for the responding row and `ComposerPrimaryActions.tsx` for the busy button. The active preset is derived from the timeline in `MessagesTimeline.tsx`, and the responding row is placed beneath live reasoning/thinking rows in `MessagesTimeline.logic.ts`.
-- **Shimmer animation:** `apps/web/src/index.css` (`live-activity-focus` and `live-tool-shine`) and the animation allow-list in `VESPER_THEME.css`.
+- **Stock spinner:** `apps/web/src/components/ui/spinner.tsx` is left at upstream, with the `.visible-animate-spin` allow-list in `HEMATITE_THEME.css` keeping it spinning under the theme's no-motion rule.
+- **Shimmer animation:** `apps/web/src/index.css` (`live-activity-focus` and `live-tool-shine`) and the animation allow-list in `HEMATITE_THEME.css`.
 - **Unsent draft tint:** `apps/web/src/components/sidebar/SidebarThreadRow.tsx` (`draftSurfaceClassName`, `draftPenClassName`).
-- **Exact Cursor syntax mapping:** `packages/shared/src/vscodeThemeImport.ts` (`SYNTAX_SCOPES`) and the generated `syntax.dark` object in `VESPER_THEME`.
+- **Exact Cursor syntax mapping:** `packages/shared/src/vscodeThemeImport.ts` (`SYNTAX_SCOPES`) and the generated `syntax.dark` object in `HEMATITE_THEME`.
 
 ## Updating
 
-When T3 Code updates, check **About T3 Code**, start the patch branch from that release tag and re-apply or rebase `patches/vesper.patch`, then rebuild `apps/web`. The custom frontend expects the installed desktop app to supply the matching desktop bridge and server API.
+When T3 Code updates, check **About T3 Code**, start the patch branch from that release tag and re-apply or rebase `patches/hematite.patch`, then rebuild `apps/web`. The custom frontend expects the installed desktop app to supply the matching desktop bridge and server API.
 
 ## Known limits
 
@@ -111,6 +111,4 @@ When T3 Code updates, check **About T3 Code**, start the patch branch from that 
 
 - Built on [T3 Code](https://github.com/pingdotgg/t3code) (MIT).
 - Colour reference: Cursor 3.35's shipped dark theme files.
-- Thinking Orb spinner: [Thinking Orbs](https://thinkingorbs.com) by Yogesh (MIT).
-- Spinner verb list adapted from [AlxAndrws: All 187 Claude Code Spinner Verbs](https://alxandrws.com/claude-code-spinner-words/), with brand names removed.
 - Patch and layout: Fraser Griffiths.
