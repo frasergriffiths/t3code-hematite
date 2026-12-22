@@ -1,0 +1,1393 @@
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -4167,6 +4167,7 @@
+   const content = (
+     <div
+       ref={setWorkspaceLayoutElement}
++      data-chat-view-root=""
+       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+     >
+       {embedded ? null : (
+--- a/apps/web/src/components/CommandPaletteThemeItems.tsx
++++ b/apps/web/src/components/CommandPaletteThemeItems.tsx
+@@ -1,4 +1,4 @@
+-import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
++import { BUILT_IN_THEMES, CURSOR_CRIMSON_THEME } from "@t3tools/shared/themePalettes";
+ import { msg, T, useGT, useMessages } from "gt-react";
+ import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react";
+ 
+@@ -45,7 +45,7 @@
+   const seen = new Set<string>();
+   return [
+     ...STANDARD_THEME_CARDS.map((card) => ({ ...card, id: null })),
+-    ...[...BUILT_IN_THEMES, ...customThemes, ...environmentThemes]
++    ...[...BUILT_IN_THEMES, CURSOR_CRIMSON_THEME, ...customThemes, ...environmentThemes]
+       .filter((definition) => {
+         if (seen.has(definition.id)) return false;
+         seen.add(definition.id);
+--- a/apps/web/src/components/Sidebar.logic.ts
++++ b/apps/web/src/components/Sidebar.logic.ts
+@@ -265,6 +265,8 @@
+   readonly section: "pinned" | "active" | "settled";
+   readonly pinnedOrder: readonly string[];
+   readonly activeOrder: readonly string[];
++  /** Settled thread keys in the order the drop gives them; empty outside the Settled shelf. */
++  readonly settledOrder?: readonly string[];
+   /** The headings and threads of the target section, in the order the drop gives them. */
+   readonly rows: readonly string[];
+   /** The group the dropped thread ends in. */
+@@ -333,6 +335,7 @@
+   if (active.kind === "group" && (section !== active.section || section === "settled")) return null;
+   const pinnedOrder: string[] = [];
+   const activeOrder: string[] = [];
++  const settledOrder: string[] = [];
+   const pinnedRows: string[] = [];
+   const activeRows: string[] = [];
+   let listsGroup = active.kind === "group" || active.group !== undefined;
+@@ -340,12 +343,12 @@
+   for (const item of moved) {
+     if (item.kind === "marker") {
+       if (item.marker === "pinned-divider") currentSection = "active";
+-      else if (
+-        item.marker === "working-header" ||
+-        item.marker === "snoozed-header" ||
+-        item.marker === "settled-header"
+-      )
+-        break;
++      else if (item.marker === "working-header" || item.marker === "snoozed-header") break;
++      else if (item.marker === "settled-header") currentSection = "settled";
++      continue;
++    }
++    if (currentSection === "settled") {
++      if (item.kind === "thread") settledOrder.push(item.key);
+       continue;
+     }
+     (currentSection === "pinned" ? pinnedRows : activeRows).push(item.key);
+@@ -357,7 +360,7 @@
+   const after = moved[at + block.length];
+   const own = active.kind === "group" ? active.group : (active.group ?? null);
+   const group =
+-    active.kind === "group" || section === "settled" || overIndex === activeIndex
++    active.kind === "group" || overIndex === activeIndex
+       ? own
+       : before?.kind === "group"
+         ? before.group
+@@ -421,6 +424,7 @@
+     section,
+     pinnedOrder,
+     activeOrder,
++    settledOrder: section === "settled" ? settledOrder : [],
+     rows: section === "pinned" ? pinnedRows : section === "active" ? activeRows : [],
+     group,
+     ...(listsGroup && section !== "settled"
+@@ -460,7 +464,8 @@
+       readonly unsettle: boolean;
+       readonly unsnooze: boolean;
+     }
+-  | { readonly kind: "settle" };
++  | { readonly kind: "settle" }
++  | { readonly kind: "reorder-settled"; readonly order: readonly string[] };
+ 
+ export type SidebarDropVerb = "pin" | "unpin" | "settle" | "unsettle" | "wake";
+ 
+@@ -577,7 +582,14 @@
+   readonly supportsSettlement?: boolean;
+   readonly target: Pick<
+     SidebarDropTarget,
+-    "section" | "pinnedOrder" | "activeOrder" | "bounds" | "heir" | "above" | "stays"
++    | "section"
++    | "pinnedOrder"
++    | "activeOrder"
++    | "settledOrder"
++    | "bounds"
++    | "heir"
++    | "above"
++    | "stays"
+   >;
+   readonly pinnedOrder: readonly string[];
+   readonly pinnedKeysById: ReadonlyMap<string, string | null | undefined>;
+@@ -729,7 +741,9 @@
+       };
+     }
+     case "settled":
+-      return activeSection === "settled" ? { kind: "none" } : { kind: "settle" };
++      return activeSection === "settled"
++        ? { kind: "reorder-settled", order: target.settledOrder ?? [] }
++        : { kind: "settle" };
+     case "pinned": {
+       const order = target.pinnedOrder;
+       if (
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -47,7 +47,7 @@
+   THREAD_LIST_SETTLED_INITIAL_COUNT,
+   THREAD_LIST_SETTLED_PAGE_COUNT,
+ } from "@t3tools/client-runtime/state/thread-list";
+-import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
++import { activeSortKeys } from "@t3tools/client-runtime/state/thread-sort";
+ import {
+   pinnedThreadsByGroup,
+   threadGroupPinTargets,
+@@ -441,6 +441,8 @@
+   readonly serverConfigs: ReadonlySet<EnvironmentId>;
+   readonly connectedEnvironmentIds: readonly EnvironmentId[];
+   readonly optimisticDrop: SidebarOptimisticDrop | null;
++  /** Per-device dragged order for the Settled shelf. */
++  readonly settledOrder: readonly string[];
+   readonly workingShelfEnabled: boolean;
+   /** Boring mode: folders list active threads by the user's latest message. */
+   readonly sortActiveBySend: boolean;
+@@ -503,17 +505,73 @@
+ }
+ 
+ const NO_DRAGGED_ORDER: readonly string[] = [];
+-function resolveDraggedSettledOrder(
+-  drag: { readonly activeKey: string; readonly occurredAt: string },
+-  threadByKey: ReadonlyMap<string, EnvironmentThreadShell>,
++const SETTLED_ORDER_STORAGE_KEY = "t3code:sidebar:settled-order:v1";
++
++function readSettledOrderPreference(): readonly string[] {
++  if (typeof window === "undefined") return NO_DRAGGED_ORDER;
++  try {
++    const parsed: unknown = JSON.parse(
++      window.localStorage.getItem(SETTLED_ORDER_STORAGE_KEY) ?? "null",
++    );
++    return Array.isArray(parsed)
++      ? parsed.filter((value): value is string => typeof value === "string")
++      : NO_DRAGGED_ORDER;
++  } catch {
++    return NO_DRAGGED_ORDER;
++  }
++}
++
++function writeSettledOrderPreference(order: readonly string[]): void {
++  if (typeof window === "undefined") return;
++  try {
++    window.localStorage.setItem(SETTLED_ORDER_STORAGE_KEY, JSON.stringify(order));
++  } catch {
++    // A blocked storage write keeps the in-memory order for this session.
++  }
++}
++
++function settledThreadTime(thread: Pick<EnvironmentThreadShell, "settledAt">): number {
++  const value = thread.settledAt == null ? Number.NaN : Date.parse(thread.settledAt);
++  return Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY;
++}
++
++/** Apply the per-device dragged order to the server-sorted settled list, slotting new arrivals in. */
++function applySettledOrder(
++  threads: readonly EnvironmentThreadShell[],
++  order: readonly string[],
++): readonly EnvironmentThreadShell[] {
++  if (order.length === 0) return threads;
++  const rank = new Map(order.map((key, index) => [key, index] as const));
++  const present = threads.filter((thread) => rank.has(threadShellKey(thread)));
++  if (present.length === 0) return threads;
++  present.sort((left, right) => rank.get(threadShellKey(left))! - rank.get(threadShellKey(right))!);
++  const fresh = threads.filter((thread) => !rank.has(threadShellKey(thread)));
++  if (fresh.length === 0) return present;
++  const newestStored = present.reduce(
++    (latest, thread) => Math.max(latest, settledThreadTime(thread)),
++    Number.NEGATIVE_INFINITY,
++  );
++  const newer = fresh.filter((thread) => settledThreadTime(thread) > newestStored);
++  const newerKeys = new Set(newer.map(threadShellKey));
++  return [
++    ...newer,
++    ...present,
++    ...fresh.filter((thread) => !newerKeys.has(threadShellKey(thread))),
++  ];
++}
++
++/** Slot the moved visible settled rows into the full settled list, keeping off-screen rows after. */
++function mergeSettledDropOrder(
++  orderedVisibleKeys: readonly string[],
+   settledThreads: readonly EnvironmentThreadShell[],
+-) {
+-  const thread = threadByKey.get(drag.activeKey);
+-  if (thread === undefined) return NO_DRAGGED_ORDER;
+-  return sortSettledThreads([
+-    ...settledThreads.filter((candidate) => threadShellKey(candidate) !== drag.activeKey),
+-    applySidebarThreadDrop(thread, "settled", drag.occurredAt),
+-  ]).map(threadShellKey);
++): readonly string[] {
++  const included = new Set(orderedVisibleKeys);
++  const rest = settledThreads.map(threadShellKey).filter((key) => !included.has(key));
++  return [...orderedVisibleKeys, ...rest];
++}
++
++function sameKeyOrder(left: readonly string[], right: readonly string[]): boolean {
++  return left.length === right.length && left.every((key, index) => key === right[index]);
+ }
+ 
+ function routeThreadOnly(
+@@ -532,6 +590,7 @@
+   readonly serverConfigs: ReadonlySet<EnvironmentId>;
+   readonly connectedEnvironmentIds: readonly EnvironmentId[];
+   readonly optimisticDrop: SidebarOptimisticDrop | null;
++  readonly settledOrder: readonly string[];
+   readonly threads: readonly EnvironmentThreadShell[];
+   readonly delegatedUnderParent: ReadonlySet<string>;
+   readonly routeRowThreadKey: string | null;
+@@ -547,6 +606,7 @@
+     serverConfigs,
+     connectedEnvironmentIds,
+     optimisticDrop,
++    settledOrder,
+     threads,
+     delegatedUnderParent,
+     routeRowThreadKey,
+@@ -602,6 +662,7 @@
+     serverConfigs,
+     connectedEnvironmentIds,
+     optimisticDrop,
++    settledOrder,
+     workingShelfEnabled,
+     sortActiveBySend: folderGroups !== null,
+     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
+@@ -749,6 +810,7 @@
+     delegatedUnderParent,
+     serverConfigs,
+     optimisticDrop,
++    settledOrder,
+     workingShelfEnabled,
+     sortActiveBySend,
+   } = input;
+@@ -815,6 +877,7 @@
+     serverConfigs,
+     connectedEnvironmentIds: input.connectedEnvironmentIds,
+   });
++  const manuallyOrderedSettled = applySettledOrder(partition.settledThreads, settledOrder);
+   return {
+     pinnedThreads:
+       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
+@@ -835,7 +898,14 @@
+           }),
+     workingThreads: partition.workingThreads,
+     snoozedThreads: partition.snoozedThreads,
+-    settledThreads: partition.settledThreads,
++    settledThreads:
++      optimisticDrop?.section === "settled" && optimisticDrop.order !== null
++        ? orderItemsByPreferredIds({
++            items: manuallyOrderedSettled,
++            preferredIds: optimisticDrop.order,
++            getId: threadShellKey,
++          })
++        : manuallyOrderedSettled,
+     visibleThreads: partition.visibleThreads,
+     searchableThreads: partition.searchableThreads,
+     snoozeNow: preciseNow,
+@@ -882,6 +952,10 @@
+     readEnvironmentThreadGroupsEnabled(thread.environmentId)
+   )
+     return false;
++  // A settled-to-settled drag reorders on this device; only its optional group write waits.
++  if (optimisticDrop.sourceSection === "settled" && optimisticDrop.section === "settled") {
++    return true;
++  }
+   if (optimisticDrop.order === null) {
+     // Settle emits unpin/unsnooze too; hold projected fields and sort times until the whole move completes.
+     if (
+@@ -1143,6 +1217,9 @@
+   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
+   // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
+   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
++  const [settledOrderPreference, setSettledOrderPreference] = useState<readonly string[]>(
++    readSettledOrderPreference,
++  );
+   const threadSearchInputRef = useRef<HTMLInputElement>(null);
+   const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
+   const [searchFocused, setSearchFocused] = useState(false);
+@@ -1186,6 +1263,8 @@
+     readonly targetSection: SidebarSection | null;
+     /** The group the dragged thread would join or stay in. */
+     readonly targetGroup: string | null;
++    /** Preview of the Settled order while a row is over the Settled shelf. */
++    readonly settledOrderPreview: readonly string[] | null;
+     readonly contextDrag: boolean;
+     /** How far drop hints and a row turning into a card can reach past the list end. */
+     readonly reach: number;
+@@ -1501,6 +1580,7 @@
+     serverConfigs,
+     connectedEnvironmentIds,
+     optimisticDrop,
++    settledOrder: settledOrderPreference,
+     threads: listedThreads,
+     delegatedUnderParent,
+     routeRowThreadKey,
+@@ -2436,6 +2516,7 @@
+       activeSection,
+       targetSection: activeSection,
+       targetGroup: outlines.get(activeKey)?.group.id ?? null,
++      settledOrderPreview: null,
+       contextDrag: false,
+       // Two labels, the hints, and a slim row turning into a card, less the space above the shelves
+       // and the room the list gains for the labels.
+@@ -2610,20 +2691,31 @@
+       : null;
+     const targetSection = target?.section ?? null;
+     const targetGroup = target?.group ?? null;
++    const settledOrderPreview =
++      target?.section === "settled"
++        ? mergeSettledDropOrder(target.settledOrder ?? [], settledThreads)
++        : null;
+     setDragState((current) =>
+       current === null ||
+       current.activeKey !== String(event.active.id) ||
+-      (current.targetSection === targetSection && current.targetGroup === targetGroup)
++      (current.targetSection === targetSection &&
++        current.targetGroup === targetGroup &&
++        (current.settledOrderPreview === null
++          ? settledOrderPreview === null
++          : settledOrderPreview !== null &&
++            sameKeyOrder(current.settledOrderPreview, settledOrderPreview)))
+         ? current
+-        : { ...current, targetSection, targetGroup },
++        : { ...current, targetSection, targetGroup, settledOrderPreview },
+     );
+   };
+ 
+   // Keep non-drag orders constant to preserve sorting strategy and row identity during streaming.
++  const currentSettledOrder = settledThreads.map(threadShellKey);
+   const draggedSettledOrder =
+     dragState === null
+       ? NO_DRAGGED_ORDER
+-      : resolveDraggedSettledOrder(dragState, threadByKey, settledThreads);
++      : (dragState.settledOrderPreview ??
++        (dragState.activeSection === "settled" ? currentSettledOrder : NO_DRAGGED_ORDER));
+   const operableEnvironments = useEnvironmentsWithScope(
+     connectedEnvironmentIds.map((environmentId) => ({ environmentId })),
+     AuthOrchestrationOperateScope,
+@@ -2683,7 +2775,7 @@
+     if (thread === undefined || listed === undefined) return null;
+     // An unpinned member of a pinned group lists under Pinned. A drop there pins it.
+     const source = listed === "pinned" && thread.pinnedAt == null ? "active" : listed;
+-    const plan = planSidebarThreadDrop({
++    const planned = planSidebarThreadDrop({
+       activeKey,
+       activeSection: source,
+       activePinned: thread.pinnedAt != null,
+@@ -2696,6 +2788,13 @@
+       activeOrder: activeKeys,
+       activeKeysById,
+     });
++    const plan =
++      planned.kind === "reorder-settled"
++        ? ({
++            kind: "reorder-settled",
++            order: mergeSettledDropOrder(planned.order, settledThreads),
++          } as const)
++        : planned;
+     // A pin with no key goes to the top of Pinned, and the thread's group would go with it.
+     if (
+       (listed === "pinned" || target.group !== null) &&
+@@ -2709,11 +2808,14 @@
+     const group =
+       to === undefined ||
+       target.group === from ||
+-      (listed !== "pinned" && listed !== "active") ||
++      (listed !== "pinned" && listed !== "active" && listed !== "settled") ||
+       !reorderableKeys.has(activeKey) ||
+       !readEnvironmentThreadGroupsEnabled(thread.environmentId)
+         ? undefined
+         : { from, to };
++    if (plan.kind === "reorder-settled") {
++      if (group === undefined && sameKeyOrder(plan.order, currentSettledOrder)) return null;
++    }
+     if (plan.kind === "none") {
+       // No plan also means the order could not be written. Only a drop that keeps the order and
+       // leaves the group's first place alone can change the group with no key write.
+@@ -2756,6 +2858,10 @@
+         : plan.kind === "reorder-pinned" || plan.kind === "move-active"
+           ? plan.assignments
+           : [];
++    if (plan.kind === "reorder-settled") {
++      setSettledOrderPreference(plan.order);
++      writeSettledOrderPreference(plan.order);
++    }
+     if (
+       !checkThreadOperations(
+         [activeKey, ...assignments.map(({ id }) => id)].flatMap((key) => {
+@@ -2856,11 +2962,16 @@
+             return;
+           break;
+         case "reorder-pinned":
++        case "reorder-settled":
+         case "none":
+           break;
+       }
+       const keyWrites =
+-        plan.kind === "pin" ? plan.extraAssignments : plan.kind === "none" ? [] : plan.assignments;
++        plan.kind === "pin"
++          ? plan.extraAssignments
++          : plan.kind === "none" || plan.kind === "reorder-settled"
++            ? []
++            : plan.assignments;
+       for (const assignment of keyWrites) {
+         const thread = threadByKey.get(assignment.id);
+         if (thread === undefined) continue;
+@@ -4112,8 +4223,7 @@
+                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
+                           dragInGroup={
+                             dragState?.activeKey === threadKey && !isContextDrag
+-                              ? dragState.targetSection !== "settled" &&
+-                                dragState.targetGroup !== null
++                              ? dragState.targetGroup !== null
+                               : null
+                           }
+                           activeGroup={outline?.active}
+--- a/apps/web/src/components/issue/IssuesPage.tsx
++++ b/apps/web/src/components/issue/IssuesPage.tsx
+@@ -773,7 +773,10 @@
+       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+     >
+       <div className="relative flex min-h-0 flex-1">
+-        <div className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
++        <div
++          data-page-column=""
++          className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background"
++        >
+           <WorkspacePageHeader
+             electron={isElectron}
+             reserveNativeControls={!rightPanelState.isOpen}
+@@ -811,7 +814,10 @@
+             </div>
+           </WorkspacePageHeader>
+ 
+-          <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
++          <div
++            data-page-card=""
++            className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
++          >
+             <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
+               <div className="flex flex-wrap items-center gap-2">
+                 <div className="min-w-0 basis-full @lg/issue-list:min-w-48 @lg/issue-list:basis-0 @lg/issue-list:flex-1">
+--- a/apps/web/src/components/pullRequest/PullRequestsColumn.tsx
++++ b/apps/web/src/components/pullRequest/PullRequestsColumn.tsx
+@@ -176,6 +176,7 @@
+   return (
+     <div
+       {...contentArea}
++      data-page-column=""
+       inert={maximizedAway}
+       className={cn(
+         "@container/pr-list flex min-h-0 min-w-0 flex-col overflow-x-hidden bg-background",
+@@ -249,6 +250,7 @@
+ 
+       <div
+         ref={scrollRef}
++        data-page-card=""
+         className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
+       >
+         <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
+--- a/apps/web/src/components/settings/AddEnvironmentDialog.tsx
++++ b/apps/web/src/components/settings/AddEnvironmentDialog.tsx
+@@ -33,6 +33,7 @@
+ import {
+   Dialog,
+   DialogDescription,
++  DialogFooter,
+   DialogHeader,
+   DialogPanel,
+   DialogPopup,
+@@ -522,15 +523,6 @@
+       ) : null}
+       {renderRemoteFields()}
+       {error ? <p className="text-xs text-destructive">{error}</p> : null}
+-      <Button
+-        variant="outline"
+-        className="w-full"
+-        disabled={isAddingSavedBackend}
+-        onClick={() => void handleAddSavedBackend()}
+-      >
+-        <PlusIcon className="size-3.5" />
+-        {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
+-      </Button>
+     </div>
+   );
+   const renderSshFields = () => (
+@@ -653,15 +645,6 @@
+             <AlertDescription>{error ?? discoveredSshHostsError}</AlertDescription>
+           </Alert>
+         ) : null}
+-        <Button
+-          variant="outline"
+-          className="w-full"
+-          disabled={isAddingSavedBackend}
+-          onClick={() => void handleAddSavedBackend()}
+-        >
+-          <PlusIcon className="size-3.5" />
+-          {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
+-        </Button>
+       </div>
+     </div>
+   );
+@@ -727,6 +710,15 @@
+             </AnimatedHeight>
+           </div>
+         </DialogPanel>
++        <DialogFooter>
++          <Button variant="outline" onClick={() => handleOpenChange(false)}>
++            <T>Cancel</T>
++          </Button>
++          <Button disabled={isAddingSavedBackend} onClick={() => void handleAddSavedBackend()}>
++            <PlusIcon className="size-3.5" />
++            {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
++          </Button>
++        </DialogFooter>
+       </DialogPopup>
+     </Dialog>
+   );
+--- a/apps/web/src/components/settings/ThemeImportDialog.tsx
++++ b/apps/web/src/components/settings/ThemeImportDialog.tsx
+@@ -26,7 +26,14 @@
+ import { isReservedThemeId } from "@t3tools/shared/themeFile";
+ import { Alert } from "../ui/alert";
+ import { Button } from "../ui/button";
+-import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
++import {
++  Dialog,
++  DialogFooter,
++  DialogHeader,
++  DialogPanel,
++  DialogPopup,
++  DialogTitle,
++} from "../ui/dialog";
+ import { ThemeSearchSection } from "./ThemeSearchSection";
+ import { type M, useMessages, msg, T, useGT } from "gt-react";
+ 
+@@ -466,69 +473,69 @@
+   };
+ 
+   return (
+-    <DialogPanel>
+-      <ThemeSearchSection
+-        onInstalled={(themes, context) => {
+-          onImportedMany(themes, context);
+-          onClose();
+-        }}
+-        signal={signal}
+-      />
++    <>
++      <DialogPanel>
++        <ThemeSearchSection
++          onInstalled={(themes, context) => {
++            onImportedMany(themes, context);
++            onClose();
++          }}
++          signal={signal}
++        />
+ 
+-      <div className="flex items-center gap-3" aria-hidden>
+-        <div className="h-px flex-1 bg-border" />
+-        <span className="text-muted-foreground text-2xs uppercase tracking-wider">
+-          <T>or import a file</T>
+-        </span>
+-        <div className="h-px flex-1 bg-border" />
+-      </div>
+-
+-      {(() => {
+-        const dropHandlers = {
+-          onDragEnter: (event: DragEvent<HTMLDivElement>) => {
+-            event.preventDefault();
+-            setIsDropTarget(true);
+-          },
+-          onDragOver: (event: DragEvent<HTMLDivElement>) => {
+-            event.preventDefault();
+-            setIsDropTarget(true);
+-          },
+-          onDragLeave: (event: DragEvent<HTMLDivElement>) => {
+-            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+-            setIsDropTarget(false);
+-          },
+-          onDrop: handleDrop,
+-        };
+-        const fileInput = (
+-          <input
+-            ref={fileInputRef}
+-            accept=".json,application/json"
+-            className="sr-only"
+-            onChange={handleFileChange}
+-            multiple
+-            type="file"
+-          />
+-        );
+-        const chooseFiles = gt`Choose files`;
+-        const chooseButton = (label = chooseFiles) => (
+-          <Button disabled={isReading} size="sm" variant="outline" onClick={openFilePicker}>
+-            <DownloadIcon />
+-            {isReading ? gt`Reading…` : label}
+-          </Button>
+-        );
+-        const editorSection = () => (
+-          <div className="space-y-2">
+-            <div className="flex items-baseline justify-between gap-3">
+-              <label className="text-sm font-medium" htmlFor="theme-json-editor">
+-                <T>Theme JSON</T>
+-              </label>
++        <div className="flex items-center gap-3" aria-hidden>
++          <div className="h-px flex-1 bg-border" />
++          <span className="text-muted-foreground text-2xs uppercase tracking-wider">
++            <T>or import a file</T>
++          </span>
++          <div className="h-px flex-1 bg-border" />
++        </div>
++
++        {(() => {
++          const dropHandlers = {
++            onDragEnter: (event: DragEvent<HTMLDivElement>) => {
++              event.preventDefault();
++              setIsDropTarget(true);
++            },
++            onDragOver: (event: DragEvent<HTMLDivElement>) => {
++              event.preventDefault();
++              setIsDropTarget(true);
++            },
++            onDragLeave: (event: DragEvent<HTMLDivElement>) => {
++              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
++              setIsDropTarget(false);
++            },
++            onDrop: handleDrop,
++          };
++          const fileInput = (
++            <input
++              ref={fileInputRef}
++              accept=".json,application/json"
++              className="sr-only"
++              onChange={handleFileChange}
++              multiple
++              type="file"
++            />
++          );
++          const chooseFiles = gt`Choose files`;
++          const chooseButton = (label = chooseFiles) => (
++            <Button disabled={isReading} size="sm" variant="outline" onClick={openFilePicker}>
++              <DownloadIcon />
++              {isReading ? gt`Reading…` : label}
++            </Button>
++          );
++          const editorSection = () => (
++            <div className="space-y-2">
++              <div className="flex items-baseline justify-between gap-3">
++                <label className="text-sm font-medium" htmlFor="theme-json-editor">
++                  <T>Theme JSON</T>
++                </label>
++              </div>
++              <ThemeJsonEditor id="theme-json-editor" onChange={handleJsonChange} value={json} />
+             </div>
+-            <ThemeJsonEditor id="theme-json-editor" onChange={handleJsonChange} value={json} />
+-          </div>
+-        );
+-        if (conflicts) {
+-          return (
+-            <div className="space-y-3">
++          );
++          if (conflicts) {
++            return (
+               <div className="rounded-xl border border-border/70 bg-muted/20 p-3">
+                 <p className="text-sm font-medium">
+                   <T>Already installed</T>
+@@ -537,62 +544,65 @@
+                   {conflicts.map((theme) => theme.label).join(", ")}
+                 </p>
+               </div>
+-              <div className="flex flex-wrap items-center gap-2">
+-                <Button size="sm" onClick={() => resolveConflicts("update")}>
+-                  <T>Update existing</T>
+-                </Button>
+-                <Button size="sm" variant="outline" onClick={() => resolveConflicts("copy")}>
+-                  <T>Keep both</T>
+-                </Button>
+-                <Button size="sm" variant="ghost" onClick={() => setConflicts(null)}>
+-                  <T>Back</T>
+-                </Button>
+-                <Button size="sm" variant="ghost" onClick={() => onClose()}>
+-                  <T>Cancel</T>
+-                </Button>
++            );
++          }
++          return (
++            <div className="space-y-4">
++              <div
++                className={cn(
++                  "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-3 py-3 transition-colors",
++                  isDropTarget ? "border-ring bg-accent/20" : "border-border/80 bg-muted/20",
++                )}
++                {...dropHandlers}
++              >
++                <div className="min-w-0">
++                  <p className="text-sm font-medium">
++                    <T>Theme file</T>
++                  </p>
++                  <p dir="ltr" className="truncate text-xs text-muted-foreground">
++                    {fileName ?? gt`Drop T3 Code or VS Code .json files`}
++                  </p>
++                </div>
++                {chooseButton()}
++                {fileInput}
+               </div>
++              {editorSection()}
+             </div>
+           );
+-        }
+-        return (
+-          <div className="space-y-4">
+-            <div
+-              className={cn(
+-                "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-3 py-3 transition-colors",
+-                isDropTarget ? "border-ring bg-accent/20" : "border-border/80 bg-muted/20",
+-              )}
+-              {...dropHandlers}
+-            >
+-              <div className="min-w-0">
+-                <p className="text-sm font-medium">
+-                  <T>Theme file</T>
+-                </p>
+-                <p dir="ltr" className="truncate text-xs text-muted-foreground">
+-                  {fileName ?? gt`Drop T3 Code or VS Code .json files`}
+-                </p>
+-              </div>
+-              {chooseButton()}
+-              {fileInput}
+-            </div>
+-            {editorSection()}
+-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+-              <Button variant="ghost" onClick={() => onClose()}>
+-                <T>Cancel</T>
+-              </Button>
+-              <Button disabled={!json.trim() || isReading} onClick={handleSubmit}>
+-                <PlusIcon />
+-                <T>Add theme</T>
+-              </Button>
+-            </div>
+-          </div>
+-        );
+-      })()}
++        })()}
+ 
+-      {error ? (
+-        <Alert aria-live="polite" variant="error">
+-          {error}
+-        </Alert>
+-      ) : null}
+-    </DialogPanel>
++        {error ? (
++          <Alert aria-live="polite" variant="error">
++            {error}
++          </Alert>
++        ) : null}
++      </DialogPanel>
++      {conflicts ? (
++        <DialogFooter>
++          <Button variant="ghost" onClick={() => setConflicts(null)}>
++            <T>Back</T>
++          </Button>
++          <Button variant="ghost" onClick={() => onClose()}>
++            <T>Cancel</T>
++          </Button>
++          <Button variant="outline" onClick={() => resolveConflicts("copy")}>
++            <T>Keep both</T>
++          </Button>
++          <Button onClick={() => resolveConflicts("update")}>
++            <T>Update existing</T>
++          </Button>
++        </DialogFooter>
++      ) : (
++        <DialogFooter>
++          <Button variant="outline" onClick={() => onClose()}>
++            <T>Cancel</T>
++          </Button>
++          <Button disabled={!json.trim() || isReading} onClick={handleSubmit}>
++            <PlusIcon />
++            <T>Add theme</T>
++          </Button>
++        </DialogFooter>
++      )}
++    </>
+   );
+ }
+--- a/apps/web/src/components/settings/ThemeSettings.tsx
++++ b/apps/web/src/components/settings/ThemeSettings.tsx
+@@ -23,6 +23,7 @@
+   type ThemeAppearance,
+   type ThemeDefinition,
+   type ThemeHalves,
++  CURSOR_CRIMSON_THEME,
+   T3_CHAT_THEME,
+   EMBER_THEME,
+   GROVE_THEME,
+@@ -58,6 +59,7 @@
+ 
+ const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
+   T3_CHAT_THEME,
++  CURSOR_CRIMSON_THEME,
+   GROVE_THEME,
+   OCEAN_THEME,
+   EMBER_THEME,
+--- a/apps/web/src/components/sidebar/mainAppLocation.ts
++++ b/apps/web/src/components/sidebar/mainAppLocation.ts
+@@ -6,17 +6,13 @@
+ 
+ /** Settings and Usage open as modals over the last main-app view. */
+ export function isAppModalPage(pathname: string) {
+-  return (
+-    pathname === "/settings" ||
+-    pathname.startsWith("/settings/") ||
+-    pathname === "/usage" ||
+-    pathname === "/usage/"
+-  );
++  return pathname === "/settings" || pathname.startsWith("/settings/");
+ }
+ 
+ export function isSidebarUtilityPage(pathname: string) {
+   return (
+-    pathname.startsWith("/projects/") || /^\/(pull-requests|issues|workflows)\/?$/.test(pathname)
++    pathname.startsWith("/projects/") ||
++    /^\/(pull-requests|issues|workflows|usage)\/?$/.test(pathname)
+   );
+ }
+ 
+--- a/apps/web/src/components/usage/UsagePage.tsx
++++ b/apps/web/src/components/usage/UsagePage.tsx
+@@ -1,8 +1,9 @@
+ import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
+ import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
+ import { RefreshIcon } from "~/components/ui/refresh-icon";
++import { isElectron } from "~/env";
++import { workspaceAreaProps } from "~/lib/workspaceFocus";
+ import { useAtomValue } from "@effect/atom-react";
+-import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+ import { Atom } from "effect/reactivity";
+ import {
+   USAGE_CONTRACT_VERSION,
+@@ -76,19 +77,19 @@
+   MenuSeparator,
+   MenuTrigger,
+ } from "../ui/menu";
+-import { ScrollArea } from "../ui/scroll-area";
++import { SidebarInset } from "../ui/sidebar";
+ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+-import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
+ import { Skeleton } from "../ui/skeleton";
+ import { Toggle, ToggleGroup } from "../ui/toggle-group";
+ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+ import {
+   WorkspaceBreadcrumb,
+   WorkspaceBreadcrumbItem,
+-  WorkspaceBreadcrumbSeparator,
+   WorkspaceBreadcrumbText,
+ } from "../WorkspaceBreadcrumb";
+ import { WorkspacePageContainer } from "../WorkspacePageContainer";
++import { WorkspacePageHeader } from "../WorkspacePageHeader";
++import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
+ import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+ import { UsageLimitsSection } from "./UsageLimits";
+ import { UsagePriceOverrides } from "./UsagePriceOverrides";
+@@ -189,6 +190,7 @@
+ }
+ 
+ export function UsagePage() {
++  const navigateToMainApp = useNavigateToMainApp();
+   const [preferences, setPreferences] = useState(readUsagePagePreferences);
+   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
+@@ -216,7 +218,6 @@
+   const [isRefreshing, setIsRefreshing] = useState(false);
+   const [limitsNow, setLimitsNow] = useState(() => Date.now());
+   const refreshingRef = useRef(false);
+-  const modalActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
+   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
+   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
+     useState<ReadonlySet<EnvironmentId> | null>(null);
+@@ -311,7 +312,7 @@
+     if (command === "usage.open") {
+       event.preventDefault();
+       event.stopPropagation();
+-      modalActionsRef.current?.close();
++      navigateToMainApp();
+       return;
+     }
+     const metricOption = METRIC_OPTIONS.find((option) => option.command === command);
+@@ -396,15 +397,9 @@
+   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
+   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
+   const topbarContent = (
+-    <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
+-      <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`} className="min-w-0">
+-        <WorkspaceBreadcrumbItem>
+-          <h1>
+-            <T>Usage</T>
+-          </h1>
+-        </WorkspaceBreadcrumbItem>
+-        <WorkspaceBreadcrumbSeparator />
+-        <WorkspaceBreadcrumbItem className="min-w-10 shrink">
++    <div className="flex w-full min-w-0 flex-col gap-2 @4xl/usage-header:flex-row @4xl/usage-header:items-center @4xl/usage-header:gap-3">
++      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @4xl/usage-header:flex-1">
++        <div className="min-w-10 shrink">
+           <UsageEnvironmentFilter
+             environments={environments}
+             selectedEnvironments={selectedEnvironments}
+@@ -417,21 +412,25 @@
+             contractMismatches={merged.contractMismatches}
+             onOpenModelPrices={() => setPriceDialog({})}
+           />
+-        </WorkspaceBreadcrumbItem>
+-        <WorkspaceBreadcrumbSeparator />
+-        <WorkspaceBreadcrumbItem current className="min-w-10">
+-          <UsageProviderFilter
+-            hiddenProviders={hiddenProviders}
+-            onChange={(next) => updatePreferences({ hiddenProviders: next })}
+-          />
+-        </WorkspaceBreadcrumbItem>
+-      </WorkspaceBreadcrumb>
++        </div>
++        <div className="flex min-w-0 items-center gap-2">
++          <span aria-hidden="true" className="text-icon-muted">
++            /
++          </span>
++          <div className="min-w-10">
++            <UsageProviderFilter
++              hiddenProviders={hiddenProviders}
++              onChange={(next) => updatePreferences({ hiddenProviders: next })}
++            />
++          </div>
++        </div>
++      </div>
+       {!showingLimits ? (
+-        <span className="hidden min-w-0 truncate text-xs text-muted-foreground @7xl/usage-header:block">
++        <span className="hidden min-w-0 truncate text-xs text-muted-foreground @4xl/usage-header:block">
+           {windowLabel}
+         </span>
+       ) : null}
+-      <div className="ms-auto hidden shrink-0 items-center justify-end gap-2 @4xl/usage-header:flex">
++      <div className="hidden shrink-0 items-center justify-end gap-2 @4xl/usage-header:flex">
+         {/* Limits are always current, so they have no period. The period sits before the metric
+             tabs so dropping it never moves them. */}
+         {showingLimits ? null : (
+@@ -477,7 +476,7 @@
+           <RefreshIcon size="sm" refreshing={isRefreshing} />
+         </Button>
+       </div>
+-      <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
++      <div className="flex w-full shrink-0 items-center gap-1 @4xl/usage-header:hidden">
+         {showingLimits ? null : (
+           <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
+             <SelectTrigger
+@@ -524,6 +523,7 @@
+           </SelectPopup>
+         </Select>
+         <Button
++          className="ms-auto"
+           onClick={refreshWindow}
+           aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
+           aria-busy={isRefreshing}
+@@ -538,63 +538,83 @@
+   );
+ 
+   return (
+-    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef}>
+-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+-        <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
+-          {topbarContent}
+-          <AppRouteModalClose />
+-        </header>
+-
+-        <ScrollArea className="min-h-0 flex-1" observeContent>
+-          <WorkspacePageContainer width="wide">
+-            {accessPrompts.length > 0 ? (
+-              <UsageAccessQuestion prompts={accessPrompts} />
+-            ) : selectedEnvironments.length === 0 ? (
+-              <p className="text-sm text-muted-foreground">
+-                {environments.length === 0
+-                  ? showingLimits
+-                    ? gt`Connect an environment to see limits.`
+-                    : gt`Connect an environment to see usage.`
+-                  : showingLimits
+-                    ? gt`Select an environment to see limits.`
+-                    : gt`Select an environment to see usage.`}
+-              </p>
+-            ) : showingLimits ? (
+-              <UsageLimitsSection
+-                selectedEnvironmentIds={selectedEnvironmentIds}
+-                hiddenProviders={hiddenProviders}
+-                now={limitsNow}
+-              />
+-            ) : shown === null ? (
+-              <UsageSkeleton />
+-            ) : !canReadDiagnostics ? (
+-              <div className="space-y-2 py-12 text-center text-sm text-muted-foreground">
+-                {selectedEnvironments.map((environment) => (
+-                  <p key={environment.environmentId}>
+-                    {selectedEnvironments.length > 1
+-                      ? gt`${{ environment: environment.label }}: ${{ error: environment.error }}`
+-                      : environment.error}
+-                  </p>
+-                ))}
+-              </div>
+-            ) : (
+-              <UsageOverview
+-                merged={merged}
+-                shownWindow={shownWindow}
+-                hour12={hour12}
+-                days={days}
+-                hours={hours}
+-                showingKept={showingKept}
+-                metric={metric === "tokens" ? "tokens" : "cost"}
+-                selectedEnvironments={selectedEnvironments}
+-                hiddenProviders={hiddenProviders}
+-                refreshingUsage={refreshingUsage}
+-                showChatGptSharing={showChatGptSharing}
+-                onSelectModel={selectUsageModel}
+-              />
+-            )}
+-          </WorkspacePageContainer>
+-        </ScrollArea>
++    <SidebarInset
++      {...workspaceAreaProps("usage", 1)}
++      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
++    >
++      <div className="relative flex min-h-0 flex-1">
++        <div
++          data-page-column=""
++          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background"
++        >
++          <WorkspacePageHeader electron={isElectron} className="relative bg-background">
++            <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`}>
++              <WorkspaceBreadcrumbItem current>
++                <h1 className="truncate">
++                  <T>Usage</T>
++                </h1>
++              </WorkspaceBreadcrumbItem>
++            </WorkspaceBreadcrumb>
++          </WorkspacePageHeader>
++
++          <div
++            data-page-card=""
++            className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto"
++          >
++            <WorkspacePageContainer
++              width="wide"
++              className="@container/usage-header min-h-full gap-4"
++            >
++              {topbarContent}
++              {accessPrompts.length > 0 ? (
++                <UsageAccessQuestion prompts={accessPrompts} />
++              ) : selectedEnvironments.length === 0 ? (
++                <p className="text-sm text-muted-foreground">
++                  {environments.length === 0
++                    ? showingLimits
++                      ? gt`Connect an environment to see limits.`
++                      : gt`Connect an environment to see usage.`
++                    : showingLimits
++                      ? gt`Select an environment to see limits.`
++                      : gt`Select an environment to see usage.`}
++                </p>
++              ) : showingLimits ? (
++                <UsageLimitsSection
++                  selectedEnvironmentIds={selectedEnvironmentIds}
++                  hiddenProviders={hiddenProviders}
++                  now={limitsNow}
++                />
++              ) : shown === null ? (
++                <UsageSkeleton />
++              ) : !canReadDiagnostics ? (
++                <div className="space-y-2 py-12 text-center text-sm text-muted-foreground">
++                  {selectedEnvironments.map((environment) => (
++                    <p key={environment.environmentId}>
++                      {selectedEnvironments.length > 1
++                        ? gt`${{ environment: environment.label }}: ${{ error: environment.error }}`
++                        : environment.error}
++                    </p>
++                  ))}
++                </div>
++              ) : (
++                <UsageOverview
++                  merged={merged}
++                  shownWindow={shownWindow}
++                  hour12={hour12}
++                  days={days}
++                  hours={hours}
++                  showingKept={showingKept}
++                  metric={metric === "tokens" ? "tokens" : "cost"}
++                  selectedEnvironments={selectedEnvironments}
++                  hiddenProviders={hiddenProviders}
++                  refreshingUsage={refreshingUsage}
++                  showChatGptSharing={showChatGptSharing}
++                  onSelectModel={selectUsageModel}
++                />
++              )}
++            </WorkspacePageContainer>
++          </div>
++        </div>
+       </div>
+       {showingLimits ? null : (
+         <UsageModelDialogHost
+@@ -622,7 +642,7 @@
+           }}
+         />
+       ) : null}
+-    </AppRouteModal>
++    </SidebarInset>
+   );
+ }
+ 
+--- a/apps/web/src/components/usage/usageProviders.ts
++++ b/apps/web/src/components/usage/usageProviders.ts
+@@ -33,7 +33,7 @@
+   },
+   opencode: {
+     label: "OpenCode",
+-    color: "#5b9bbd",
++    color: "#e54861",
+     driverKind: ProviderDriverKind.make("opencode"),
+   },
+   antigravity: {
+@@ -43,12 +43,12 @@
+   },
+   pi: {
+     label: "Pi",
+-    color: "#4d9f8a",
++    color: "#d2a24c",
+     driverKind: ProviderDriverKind.make("pi"),
+   },
+   muse: {
+     label: "Muse Code",
+-    color: "#0866ff",
++    color: "#d98aa6",
+     driverKind: ProviderDriverKind.make("muse"),
+   },
+ } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
+--- a/apps/web/src/hooks/useHiddenNavigationEntries.ts
++++ b/apps/web/src/hooks/useHiddenNavigationEntries.ts
+@@ -3,7 +3,7 @@
+ import { useLocalStorage } from "./useLocalStorage";
+ 
+ const HiddenNavigationEntries = Schema.Array(Schema.Literals(OPTIONAL_NAVIGATION_ENTRIES));
+-const DEFAULT_HIDDEN_ENTRIES: typeof HiddenNavigationEntries.Type = [];
++const DEFAULT_HIDDEN_ENTRIES: typeof HiddenNavigationEntries.Type = ["issues"];
+ 
+ export function useHiddenNavigationEntries() {
+   return useLocalStorage(
+--- a/apps/web/src/themePalette.ts
++++ b/apps/web/src/themePalette.ts
+@@ -43,6 +43,7 @@
+ } from "@t3tools/shared/themeFile";
+ import {
+   BUILT_IN_THEMES,
++  CURSOR_CRIMSON_THEME,
+   EMBER_THEME,
+   GROVE_THEME,
+   IRIS_THEME,
+@@ -74,7 +75,15 @@
+ import { applyThemeCss } from "./themeCss";
+ import { themeServerEnvironmentThemesAtom } from "./state/server";
+ 
+-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
++export {
++  CURSOR_CRIMSON_THEME,
++  EMBER_THEME,
++  GROVE_THEME,
++  IRIS_THEME,
++  OCEAN_THEME,
++  T3_CHAT_THEME,
++  THEME_COLOR_ROLES,
++};
+ export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
+ export {
+   createVividThemeColors,
+@@ -536,14 +545,22 @@
+   }
+ }
+ 
+-const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = BUILT_IN_THEMES;
++const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = [
++  ...BUILT_IN_THEMES,
++  CURSOR_CRIMSON_THEME,
++];
+ 
+ export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
+   const themeId = themeIdFromPreference(theme);
++  // This custom frontend paints the stock System/Light/Dark preferences with Cursor Crimson.
++  const resolvedThemeId =
++    themeId === "system" || themeId === "light" || themeId === "dark"
++      ? CURSOR_CRIMSON_THEME.id
++      : themeId;
+   return (
+-    BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId) ??
+-    getCustomThemes().find((definition) => definition.id === themeId) ??
+-    getEnvironmentThemes().find((definition) => definition.id === themeId) ??
++    BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === resolvedThemeId) ??
++    getCustomThemes().find((definition) => definition.id === resolvedThemeId) ??
++    getEnvironmentThemes().find((definition) => definition.id === resolvedThemeId) ??
+     null
+   );
+ }
+--- a/packages/shared/src/themePalettes.ts
++++ b/packages/shared/src/themePalettes.ts
+@@ -918,6 +918,166 @@
+   sidebarArtwork: true,
+ };
+ 
++/** Cursor 3.35 dark palette, darkened with a crimson accent. */
++export const CURSOR_CRIMSON_THEME: ThemeDefinition = {
++  id: "cursor-crimson",
++  label: "Cursor Crimson",
++  appearance: "dark",
++  colors: {
++    canvas: "#0f0f0f",
++    chrome: "#070707",
++    toolbar: "#0f0f0f",
++    toolbarForeground: "#f5f5f5",
++    toolbarBorder: "#f5f5f514",
++    toolbarControl: "#0f0f0f",
++    toolbarControlForeground: "#d6d6d6",
++    toolbarControlHover: "#f5f5f514",
++    surface: "#151515",
++    surfaceRaised: "#1a1a1a",
++    surfaceOverlay: "#171717",
++    text: "#f5f5f5",
++    textMuted: "#a3a3a3",
++    border: "#f5f5f514",
++    input: "#363636",
++    focus: "#e54861",
++    accent: "#dc143c",
++    accentForeground: "#ffffff",
++    secondary: "#f5f5f524",
++    secondaryForeground: "#f5f5f5",
++    muted: "#f5f5f514",
++    mutedForeground: "#a3a3a3",
++    placeholder: "#787878",
++    secondaryLabel: "#b5b5b5",
++    iconMuted: "#979797",
++    error: "#ff6161",
++    errorForeground: "#ff7f7a",
++    errorSurface: "#391d1f",
++    warning: "#f69f16",
++    warningForeground: "#f9b25a",
++    warningSurface: "#382a18",
++    update: "#dc143c",
++    updateForeground: "#f05670",
++    updateSurface: "#2a1015",
++    accentSurface: "#1a1a1a",
++    accentSurfaceForeground: "#f5f5f5",
++    messageSurface: "#1c1c1c",
++    messageForeground: "#f5f5f5",
++    messageAction: "#dc143c",
++    messageActionForeground: "#ffffff",
++    messageActionHover: "#be123c",
++    codeBackground: "#151515",
++    codeForeground: "#f5f5f5",
++    searchMatchBackground: "#5c1226",
++    searchMatchForeground: "#f5f5f5",
++    searchMatchActiveBackground: "#dc143c",
++    searchMatchActiveForeground: "#ffffff",
++    sidebar: "#070707",
++    sidebarForeground: "#e6e6e6",
++    sidebarMutedForeground: "#989898",
++    sidebarControlSurface: "#141414",
++    sidebarRowHover: "#f5f5f514",
++    sidebarRowActive: "#f5f5f524",
++    sidebarRowSelected: "#f5f5f524",
++    sidebarBorder: "#f5f5f514",
++    terminalBackground: "#0f0f0f",
++    terminalForeground: "#f5f5f5",
++    terminalCursor: "#f5f5f5",
++    terminalSelection: "#f5f5f524",
++    terminalScrollbar: "#363636",
++    terminalScrollbarHover: "#4e4e4e",
++  },
++  syntax: {
++    dark: {
++      comment: {
++        color: "#9d9d9d",
++        font_style: "italic",
++      },
++      string: {
++        color: "#ad90ff",
++      },
++      "string.escape": {
++        color: "#bcbcbc",
++      },
++      "string.regex": {
++        color: "#8fbfff",
++      },
++      number: {
++        color: "#ffaccb",
++      },
++      boolean: {
++        color: "#accfff",
++      },
++      constant: {
++        color: "#accfff",
++      },
++      keyword: {
++        color: "#ff9690",
++      },
++      "keyword.declaration": {
++        color: "#ff9690",
++        font_style: "italic",
++      },
++      "keyword.import": {
++        color: "#ff9690",
++      },
++      operator: {
++        color: "#f5f5f5",
++      },
++      function: {
++        color: "#ff8750",
++      },
++      type: {
++        color: "#accfff",
++      },
++      variable: {
++        color: "#accfff",
++      },
++      "variable.parameter": {
++        color: "#f5f5f5",
++        font_style: "italic",
++      },
++      "variable.special": {
++        color: "#ff7f7a",
++        font_style: "italic",
++      },
++      property: {
++        color: "#accfff",
++      },
++      tag: {
++        color: "#73d697",
++      },
++      attribute: {
++        color: "#ded6ff",
++      },
++      namespace: {
++        color: "#accfff",
++      },
++      title: {
++        color: "#accfff",
++      },
++      emphasis: {
++        font_style: "italic",
++      },
++      "emphasis.strong": {
++        font_weight: 700,
++      },
++      "text.literal": {
++        color: "#73d697",
++      },
++      "diff.plus": {
++        color: "#73d697",
++      },
++      "diff.minus": {
++        color: "#ff9690",
++      },
++      foreground: {
++        color: "#f5f5f5",
++      },
++    },
++  },
++  css: '/* Cursor Crimson: Cursor 3.35 dark geometry, a darker shell, and one floating thread card. */\n:root.dark {\n  --cursor-crimson-outer: #070707;\n  --cursor-crimson-card: #0f0f0f;\n  --control-radius: 0.375rem;\n  --sidebar-content-inset: 0.375rem;\n  --sidebar-row-content-inset: 0.5rem;\n  --sidebar-control-gap: 0.5rem;\n  --workspace-topbar-height: 40px;\n  --chat-content-max-width: 52.5rem;\n}\n.wco.dark {\n  --workspace-topbar-height: max(40px, env(titlebar-area-height, 40px));\n}\n\n/* No motion: dialogs, menus, popovers, hovers and panels all switch instantly. */\nhtml.dark[data-theme-id="cursor-crimson"] *,\nhtml.dark[data-theme-id="cursor-crimson"] *::before,\nhtml.dark[data-theme-id="cursor-crimson"] *::after {\n  transition-duration: 0s !important;\n  transition-delay: 0s !important;\n  animation-duration: 0s !important;\n  animation-delay: 0s !important;\n  scroll-behavior: auto !important;\n}\n\n/* Sidebar sits on the outer canvas; its hard edge rule is gone. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="sidebar-container"] {\n  border-right: 0 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="sidebar-inner"] {\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\n\n/* Thread route: the outer canvas frames a header and one rounded card below it. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"]:has([data-chat-column]) {\n  padding: 0 10px 10px !important;\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-view-root],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-column] {\n  background-color: transparent !important;\n}\n\n/* Header: on the outer canvas, aligned to the card edges. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] {\n  background-color: transparent !important;\n  padding-inline: 0.75rem;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] .text-sm {\n  font-size: 13px !important;\n  line-height: 18px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-workspace-titlebar-controls] {\n  position: absolute !important;\n  top: 0 !important;\n  right: 0.75rem !important;\n  height: 100% !important;\n  margin: 0 !important;\n}\n\n/* Desktop renders the panel toggles at the root, outside the header. Keep them on the header row. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-view-root] > [data-workspace-titlebar-controls] {\n  top: 0 !important;\n  right: calc(var(--workspace-controls-right, 0.75rem) + 10px) !important;\n  height: var(--workspace-topbar-height) !important;\n  margin: 0 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="toggle"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control] {\n  background-color: transparent !important;\n  border-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="button"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="menu-trigger"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-toolbar-control][data-pressed] {\n  background-color: #f5f5f51a !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="toggle"]:hover:not([data-pressed]):not([aria-pressed="true"]) {\n  background-color: #f5f5f514 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-header] [data-slot="separator"] {\n  background-color: #f5f5f514 !important;\n}\n\n/* The live thread (messages and composer) is the card, starting below the header. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-canvas] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  box-shadow: 0 16px 40px -24px rgb(0 0 0 / 90%) !important;\n  overflow: hidden !important;\n}\n\n/* Sidebar rhythm: 6px gutters, 30px rows, cards padded once and indents left intact. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-sidebar-row] {\n  gap: 8px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-slim"] {\n  height: 30px !important;\n  min-height: 30px !important;\n  padding: 0 8px !important;\n  border-radius: 6px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-folder"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-outline"] {\n  height: auto !important;\n  min-height: 30px !important;\n  padding-block: 0 !important;\n  border-radius: 6px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-card"] {\n  height: auto !important;\n  min-height: 0 !important;\n  padding: 0 !important;\n  border-radius: 8px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-testid="sidebar-row-card"] > div {\n  height: auto !important;\n  min-height: 0 !important;\n  padding: 6px 8px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-thread-item] [data-sidebar-row] .text-sm {\n  font-size: 13px !important;\n  line-height: 18px !important;\n}\n/* Thread group headings follow the same compact row rhythm. */\nhtml.dark[data-theme-id="cursor-crimson"] li:has(> [data-sidebar-row^="group:"]) {\n  height: 32px !important;\n  margin-top: 2px !important;\n  padding-top: 2px !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-sidebar-row^="group:"] {\n  font-size: 13px !important;\n}\n/* Working, Snoozed and Settled shelf headers get a little air above them. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-testid="sidebar-working-header"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-testid="sidebar-snoozed-header"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-testid="sidebar-settled-header"] {\n  height: 30px !important;\n  margin-top: 4px !important;\n}\n.dark .chat-markdown {\n  font-size: 15px !important;\n  line-height: 24px !important;\n}\n.dark [data-user-message-bubble] {\n  border-radius: 12px !important;\n}\n.dark [data-slot="composer-host"],\n.dark [data-chat-composer-main-surface],\n.dark [data-chat-composer-surface] {\n  border-radius: 12px !important;\n}\n.dark .text-primary {\n  color: #e54861;\n}\n\n/* Active inputs share one crimson fill and white ink. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"] {\n  background-color: #dc143c !important;\n  border-color: #dc143c !important;\n  color: #ffffff !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed] svg,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"] svg {\n  color: #ffffff !important;\n  opacity: 1 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][data-pressed]:hover,\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="toggle"][aria-pressed="true"]:hover {\n  background-color: #e5284f !important;\n}\n\n/* Terminal drawer is its own card, separated from the thread card. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-chat-column] [data-thread-terminal-drawer][data-terminal-owner="drawer"] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow: hidden !important;\n}\n\n/* Panel toggles in the top bar stay quiet ghost icons: muted at rest, white when active. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"] {\n  background-color: transparent !important;\n  border-color: transparent !important;\n  color: #8f8f8f !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"] svg {\n  color: inherit !important;\n  opacity: 1 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"][data-pressed],\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"][aria-pressed="true"] {\n  background-color: transparent !important;\n  color: #f5f5f5 !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-workspace-titlebar-controls] [data-slot="toggle"]:hover {\n  background-color: #f5f5f514 !important;\n  color: #f5f5f5 !important;\n}\n\n/* Every dialog footer is the same lighter action band, whatever its variant. */\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="dialog-footer"],\nhtml.dark[data-theme-id="cursor-crimson"] [data-slot="alert-dialog-footer"] {\n  background-color: #1b1b1b !important;\n  border-top: 1px solid #f5f5f514 !important;\n  padding: 16px 24px !important;\n  border-bottom-left-radius: calc(var(--radius-2xl) - 1px) !important;\n  border-bottom-right-radius: calc(var(--radius-2xl) - 1px) !important;\n}\n\n/* Right-hand panel: its top bar shares the header row, and its content is a card aligned with the thread card. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"] [data-preview-panel-mode="inline"] {\n  margin-left: 8px !important;\n  width: calc(var(--resizable-width) - 8px) !important;\n  border: 0 !important;\n  border-radius: 0 !important;\n  background-color: transparent !important;\n  overflow: visible !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"] [data-preview-panel-mode="inline"][data-preview-panel-maximized="true"] {\n  margin-left: 0 !important;\n  width: 100% !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] [data-right-panel-tabbar] {\n  background-color: transparent !important;\n  padding-inline: 0.75rem !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] [data-right-panel-surface-content] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow: hidden !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) {\n  width: 100% !important;\n  height: 100% !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) > div {\n  width: 100% !important;\n}\n\n/* Everything you can press shows the pointer cursor. */\nhtml.dark[data-theme-id="cursor-crimson"] :is(\n  button:not(:disabled):not([aria-disabled="true"]),\n  [role="button"]:not([aria-disabled="true"]),\n  [role="menuitem"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="menuitemcheckbox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="menuitemradio"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="option"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="tab"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="switch"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="checkbox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="radio"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="combobox"]:not([aria-disabled="true"]):not([data-disabled]),\n  [role="slider"]:not([aria-disabled="true"]):not([data-disabled]),\n  a[href],\n  summary,\n  label[for],\n  select:not(:disabled),\n  input[type="button"]:not(:disabled),\n  input[type="submit"]:not(:disabled),\n  input[type="reset"]:not(:disabled),\n  input[type="file"]:not(:disabled),\n  input[type="checkbox"]:not(:disabled),\n  input[type="radio"]:not(:disabled),\n  [data-slot="select-trigger"]:not([data-disabled]),\n  [data-slot="select-item"]:not([data-disabled]),\n  [data-slot="menu-trigger"]:not([disabled]):not([data-disabled]),\n  [data-slot="menu-item"]:not([data-disabled]),\n  [data-slot="popover-trigger"]:not([disabled]),\n  [data-slot="toggle"]:not([disabled]):not([data-disabled]),\n  [data-slot="toggle-group-item"]:not([disabled]),\n  [data-slot="switch"]:not([data-disabled]):not([aria-disabled="true"]),\n  [data-slot="checkbox"]:not([data-disabled]):not([disabled]),\n  [data-slot="tab"]:not([aria-disabled="true"]):not([data-disabled])\n) {\n  cursor: pointer !important;\n}\n\n/* Issues, Pull requests and Usage pages use the same header row + inset card frame as the thread. */\nhtml.dark[data-theme-id="cursor-crimson"] main[data-slot="sidebar-inset"]:has([data-page-column]) {\n  padding: 0 10px 10px !important;\n  background-color: var(--cursor-crimson-outer) !important;\n  background-image: none !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-column] {\n  background-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-column] > header {\n  padding-inline: 0.75rem !important;\n  background-color: transparent !important;\n}\nhtml.dark[data-theme-id="cursor-crimson"] [data-page-card] {\n  margin-top: 8px !important;\n  border: 1px solid #f5f5f512 !important;\n  border-radius: 12px !important;\n  background-color: var(--cursor-crimson-card) !important;\n  overflow-x: hidden !important;\n  overflow-y: auto !important;\n  -webkit-mask-image: none !important;\n  mask-image: none !important;\n}\n',
++};
++
+ export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
+   T3_CHAT_THEME,
+   GROVE_THEME,
