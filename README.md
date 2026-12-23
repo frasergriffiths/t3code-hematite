@@ -28,6 +28,7 @@ Built for T3 Code `0.1.18-nightly.20261222.6614` (tag `v0.1.18-nightly.20261222.
 - **Utility pages:** no sidebar "Back" button on Pull requests, Issues or Usage. The sidebar footer keeps its icons and highlights the active route instead. Issues are hidden by default; restore them any time in **Settings → General → Navigation entries**.
 - **Unified dialog footers:** every dialog footer is a lighter `#1B1B1B` action band with a top hairline and matching bottom radius, including dialogs that previously had no footer (`Add a theme`, `Add Environment`).
 - **Consistent input states:** pressed toggles and segmented controls share the red fill, disabled controls keep default cursors, and every pressable control uses `cursor: pointer`.
+- **Consistent red buttons:** destructive buttons, dialog actions and destructive menu items reuse the Hematite accent red (`#dc143c`) and text accent (`#e54861`), so red confirmation buttons in every dialog share one shade instead of mixing crimson primary buttons with coral destructive ones; error text keeps its own readable error red.
 
 ## Screenshots
 
