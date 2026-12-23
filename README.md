@@ -32,11 +32,32 @@ Built for T3 Code `0.1.18-nightly.20261222.6614` (tag `v0.1.18-nightly.20261222.
 
 ## Screenshots
 
+Every screenshot below is captured from the current Hematite build at `1440 × 900`. The Issues photo has Issues enabled from **Settings → General → Navigation entries**; Issues stays hidden by default.
+
+### Threads and sidebar
+
 | | |
 | --- | --- |
-| ![Main chat and sidebar](docs/screenshots/main.png) | ![Side-panel terminal with actions in the tab bar](docs/screenshots/terminal.png) |
-| ![Files panel with neutral hover and selection](docs/screenshots/files.png) | ![Pull requests page without focus rings](docs/screenshots/pull-requests.png) |
-| ![Settings dialog](docs/screenshots/settings.png) | ![Side chat inside the right panel card](docs/screenshot.png) |
+| **Main chat, project card and sidebar**<br>![Main chat with the rounded thread card, syntax-highlighted code block and sidebar row](docs/screenshots/main.png) | **Working shelf and responding indicator**<br>![Working shelf with the Thinking Orb, a rotating spinner verb, elapsed timer and busy composer](docs/screenshots/responding.png) |
+| **Sidebar thread menu**<br>![Thread actions menu with shared icons and a red Delete action](docs/screenshots/sidebar-menu.png) | **Settled shelf and undo**<br>![Working and Settled shelves with an expanded settled row and undo pill](docs/screenshots/settled-shelf.png) |
+| **Destructive confirmation dialog**<br>![Delete thread dialog with a lighter footer band and red Confirm button](docs/screenshots/delete-dialog.png) | **Side chat in the panel card**<br>![Side chat with the borderless action strip inside the right-panel card](docs/screenshot.png) |
+
+### Right-hand panel
+
+| | |
+| --- | --- |
+| **Side-panel terminal**<br>![Terminal filling its card from the top with actions in the tab bar](docs/screenshots/terminal.png) | **Files panel**<br>![File tree with neutral hover and selection and search header](docs/screenshots/files.png) |
+| **File preview**<br>![File preview with breadcrumb header, code and the inset open-in-editor split control](docs/screenshots/file-preview.png) | **Diff panel**<br>![Changes diff with syntax-coloured code, totals and card toolbar controls](docs/screenshots/diff.png) |
+| **Browser preview**<br>![Browser card with the standard address field and a local page rendered in the preview](docs/screenshots/browser.png) | **Linked items**<br>![Linked items card with the host-cased repository header and a linked pull request row](docs/screenshots/linked-items.png) |
+| **Pull request detail**<br>![Pull request detail card with the matching 40px header, repository crumbs, description and summary tab](docs/screenshots/pull-request.png) | |
+
+### Pages and settings
+
+| | |
+| --- | --- |
+| **Pull requests page**<br>![Pull requests page with the expanded card layout, filters and pull request rows](docs/screenshots/pull-requests.png) | **Issues page**<br>![Issues page with the expanded card layout and issue rows](docs/screenshots/issues.png) |
+| **Usage page**<br>![Usage page with period and metric controls, daily cost chart, totals and model breakdown](docs/screenshots/usage.png) | **Settings**<br>![Settings General showing Notifications including Settled thread sound and Sidebar controls](docs/screenshots/settings.png) |
+| **Settled thread sound menu**<br>![Settled thread sound menu with Off, Chime, Alert, Whoosh, Click and play buttons](docs/screenshots/settings-sound.png) | |
 
 ## Install
 
@@ -79,8 +100,8 @@ Select `t3code-src/apps/web/dist` in **View → Use Custom Frontend…**. For li
 | --- | --- |
 | `patches/hematite.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (71 files across web, shared, contracts and the lockfile: layout, theme, sidebar, terminal, settled sound, right-panel card states, pull request detail and linked-items headers, context-menu icons, responding orb, spinner verbs, syntax mapping and tests) |
 | `install.sh` | Clone, patch, build and print the frontend folder |
-| `docs/screenshot.png` | Hero screenshot of the custom frontend |
-| `docs/screenshots/` | Additional screenshots: main chat, side-panel terminal, Files, Pull requests and Settings |
+| `docs/screenshot.png` | Hero screenshot of the side chat inside the right-panel card |
+| `docs/screenshots/` | Gallery screenshots: main chat, responding state, sidebar menu, settled shelf, confirmation dialog, terminal, Files, file preview, Diff, browser preview, Linked items, pull request detail, Pull requests, Issues, Usage, Settings and the settled thread sound menu |
 
 ## Where to customise
 
