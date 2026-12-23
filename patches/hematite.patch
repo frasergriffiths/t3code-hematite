@@ -3255,16 +3255,72 @@ index 35aa9eb3..ee134ea0 100644
                />
              }
            >
+diff --git a/apps/web/src/components/pullRequest/PullRequestDetailCrumbs.browser.test.tsx b/apps/web/src/components/pullRequest/PullRequestDetailCrumbs.browser.test.tsx
+new file mode 100644
+index 00000000..f8efb368
+--- /dev/null
++++ b/apps/web/src/components/pullRequest/PullRequestDetailCrumbs.browser.test.tsx
+@@ -0,0 +1,48 @@
++import { expect, it } from "vite-plus/test";
++import { page } from "vite-plus/test/browser";
++
++import "~/index.css";
++
++import { render } from "../../../test/render";
++import { SharedTooltipProvider } from "../ui/shared-tooltip";
++import { PullRequestDetailCrumbs } from "./PullRequestDetailCrumbs";
++
++const detail = {
++  url: "https://github.com/owner/repo/pull/1",
++  provider: "github",
++  number: 1,
++  repository: "owner/repo",
++  title: "Test pull request",
++};
++
++it("keeps the back button's hover surface inside the clipped crumb row", async () => {
++  await using _screen = await render(
++    <SharedTooltipProvider>
++      <div data-pr-header className="flex h-7 items-center px-4">
++        <PullRequestDetailCrumbs
++          detail={detail}
++          threadRef={null}
++          toneClassName="text-primary"
++          condensed={false}
++          repositoryUrl={null}
++          openOnHostText="Open on GitHub"
++          onBack={() => {}}
++        />
++      </div>
++    </SharedTooltipProvider>,
++  );
++
++  const button = page.getByRole("button", { name: "Back to this thread's pull requests" });
++  await expect.element(button).toBeVisible();
++  const element = button.element();
++  let clip: HTMLElement | null = element.parentElement;
++  while (clip !== null && getComputedStyle(clip).overflow !== "hidden") {
++    clip = clip.parentElement;
++  }
++  expect(clip).not.toBeNull();
++
++  const buttonRect = element.getBoundingClientRect();
++  const clipRect = clip!.getBoundingClientRect();
++  expect(buttonRect.left).toBeGreaterThanOrEqual(clipRect.left - 0.5);
++  expect(buttonRect.right).toBeLessThanOrEqual(clipRect.right + 0.5);
++});
 diff --git a/apps/web/src/components/pullRequest/PullRequestDetailCrumbs.tsx b/apps/web/src/components/pullRequest/PullRequestDetailCrumbs.tsx
-index 03b8cf63..78646a09 100644
+index 03b8cf63..0124fdff 100644
 --- a/apps/web/src/components/pullRequest/PullRequestDetailCrumbs.tsx
 +++ b/apps/web/src/components/pullRequest/PullRequestDetailCrumbs.tsx
-@@ -137,7 +137,7 @@ export function PullRequestDetailCrumbs({
+@@ -137,7 +137,9 @@ export function PullRequestDetailCrumbs({
    const openLink = useOpenLink(threadRef);
    const ready = detail !== null && toneClassName !== null;
    return (
 -    <div className="pl-4 grid h-7 min-w-0 items-center overflow-hidden">
-+    <div className="grid h-7 min-w-0 flex-1 items-center overflow-hidden">
++    // The negative margin and matching padding widen the clip to include the back button's
++    // negative margin, so its hover surface is not cut off on the left.
++    <div className="-ml-1.5 grid h-7 min-w-0 flex-1 items-center overflow-hidden pl-1.5">
        <div
          aria-hidden={condensed}
          inert={condensed}
