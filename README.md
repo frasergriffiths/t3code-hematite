@@ -26,6 +26,7 @@ Built for T3 Code `0.1.18-nightly.20261222.6614` (tag `v0.1.18-nightly.20261222.
 - **Shared menu icons:** the sidebar thread menu (single and multi-select) and project folder menu use the same action icons as the thread header menu for status, edit, organize, hand-off, copy, archive and delete actions, including submenu entries. Delete reads the same in both thread menus, adding an ellipsis only while delete confirmation is on.
 - **No focus rings, neutral file-tree states:** focus rings and outlines are removed from inputs, buttons, menus and focus-within wrappers across the app, so the sidebar search, Pull requests search, Settings search and dialogs all behave the same. File and diff trees use the neutral sidebar row tints for hover/selection instead of Pierre's default blue accent.
 - **Utility pages:** no sidebar "Back" button on Pull requests, Issues or Usage. The sidebar footer keeps its icons and highlights the active route instead. Issues are hidden by default; restore them any time in **Settings → General → Navigation entries**.
+- **Click outside closes dialogs:** every dialog and confirmation closes when you press outside its popup, matching the Settings and Usage route modal. That includes confirmation alerts and the project-action and scheduled-task editors.
 - **Unified dialog footers:** every dialog footer is a lighter `#1B1B1B` action band with a top hairline and matching bottom radius, including dialogs that previously had no footer (`Add a theme`, `Add Environment`).
 - **Consistent input states:** pressed toggles and segmented controls share the red fill, disabled controls keep default cursors, and every pressable control uses `cursor: pointer`.
 - **Consistent red buttons:** destructive buttons, dialog actions and destructive menu items reuse the Hematite accent red (`#dc143c`) and text accent (`#e54861`), so red confirmation buttons in every dialog share one shade instead of mixing crimson primary buttons with coral destructive ones; error text keeps its own readable error red.
@@ -98,7 +99,7 @@ Select `t3code-src/apps/web/dist` in **View → Use Custom Frontend…**. For li
 
 | Path | Purpose |
 | --- | --- |
-| `patches/hematite.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (71 files across web, shared, contracts and the lockfile: layout, theme, sidebar, terminal, settled sound, right-panel card states, pull request detail and linked-items headers, context-menu icons, responding orb, spinner verbs, syntax mapping and tests) |
+| `patches/hematite.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (77 files across web, shared, contracts and the lockfile: layout, theme, sidebar, terminal, settled sound, right-panel card states, pull request detail and linked-items headers, context-menu icons, dialog dismissal, responding orb, spinner verbs, syntax mapping and tests) |
 | `install.sh` | Clone, patch, build and print the frontend folder |
 | `docs/screenshot.png` | Hero screenshot of the side chat inside the right-panel card |
 | `docs/screenshots/` | Gallery screenshots: main chat, responding state, sidebar menu, settled shelf, confirmation dialog, terminal, Files, file preview, Diff, browser preview, Linked items, pull request detail, Pull requests, Issues, Usage, Settings and the settled thread sound menu |

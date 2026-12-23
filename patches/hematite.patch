@@ -3196,6 +3196,53 @@ index bfd3a987..d11054da 100644
                  />
                }
              />
+diff --git a/apps/web/src/components/projectScriptEditor.browser.test.tsx b/apps/web/src/components/projectScriptEditor.browser.test.tsx
+index 4f038412..f257e38b 100644
+--- a/apps/web/src/components/projectScriptEditor.browser.test.tsx
++++ b/apps/web/src/components/projectScriptEditor.browser.test.tsx
+@@ -3,6 +3,7 @@ import { EnvironmentId, type ProjectScript } from "@t3tools/contracts";
+ import { StrictMode } from "react";
+ import { describe, expect, it, vi } from "vite-plus/test";
+ import { page, userEvent } from "vite-plus/test/browser";
++import "~/index.css";
+ import { isMacPlatform } from "~/lib/utils";
+ 
+ vi.mock(import("~/state/session"), async (original) => ({
+@@ -108,6 +109,21 @@ describe("project action editor keybinding capture", () => {
+   });
+ });
+ 
++describe("project action editor dismissal", () => {
++  it("closes when pressing outside its popup", async () => {
++    setup();
++    await using screen = await render(null);
++    await open(screen, { scriptId: null, initial: EMPTY_PROJECT_SCRIPT_INPUT });
++    await expect.element(page.getByRole("dialog")).toBeVisible();
++
++    const viewport = document.querySelector('[data-slot="dialog-viewport"]');
++    expect(viewport).not.toBeNull();
++    await userEvent.click(viewport as Element, { position: { x: 10, y: 10 } });
++
++    expect(onClose).toHaveBeenCalledTimes(1);
++  });
++});
++
+ describe("project action editor icon picker", () => {
+   it("marks only the selected icon as pressed", async () => {
+     setup();
+diff --git a/apps/web/src/components/projectScriptEditor.tsx b/apps/web/src/components/projectScriptEditor.tsx
+index 386fae76..2070a088 100644
+--- a/apps/web/src/components/projectScriptEditor.tsx
++++ b/apps/web/src/components/projectScriptEditor.tsx
+@@ -200,8 +200,6 @@ export function ProjectScriptEditorDialog({
+     <>
+       <Dialog
+         open={request !== null}
+-        // A stray click outside would discard the unsaved draft; Escape and Cancel still close it.
+-        disablePointerDismissal
+         onOpenChange={(open) => {
+           if (!open) onClose();
+         }}
 diff --git a/apps/web/src/components/pullRequest/PullRequestActionsMenu.tsx b/apps/web/src/components/pullRequest/PullRequestActionsMenu.tsx
 index 35aa9eb3..ee134ea0 100644
 --- a/apps/web/src/components/pullRequest/PullRequestActionsMenu.tsx
@@ -4111,6 +4158,42 @@ index 15ebc1d5..54c6ef5b 100644
        </DialogPopup>
      </Dialog>
    );
+diff --git a/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx b/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
+index f3ea310a..3b231cc8 100644
+--- a/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
++++ b/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
+@@ -343,6 +343,18 @@ describe("ScheduledTasksSettings", () => {
+     );
+   });
+ 
++  it("closes the task editor when pressing outside its popup", async () => {
++    setup();
++    await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
++    await expect.element(page.getByRole("dialog")).toBeVisible();
++
++    const viewport = document.querySelector('[data-slot="dialog-viewport"]');
++    expect(viewport).not.toBeNull();
++    await userEvent.click(viewport as Element, { position: { x: 10, y: 10 } });
++
++    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
++  });
++
+   it("shows loading instead of disconnected while a machine's config is pending", async () => {
+     setup();
+     state.connected = false;
+diff --git a/apps/web/src/components/settings/ScheduledTasksSettings.tsx b/apps/web/src/components/settings/ScheduledTasksSettings.tsx
+index 3eae991d..e65376a0 100644
+--- a/apps/web/src/components/settings/ScheduledTasksSettings.tsx
++++ b/apps/web/src/components/settings/ScheduledTasksSettings.tsx
+@@ -1441,8 +1441,6 @@ function ScheduledTaskEditorDialog({
+   return (
+     <Dialog
+       open
+-      // A stray click outside would discard the unsaved draft; Escape and Cancel still close it.
+-      disablePointerDismissal
+       onOpenChange={(open) => {
+         if (!open && !saving) onClose();
+       }}
 diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
 index 8d3f8773..90d13b6d 100644
 --- a/apps/web/src/components/settings/SettingsPanels.tsx
@@ -5231,6 +5314,99 @@ index 67aee61e..dfef52c9 100644
        destructive: true,
        icon: "trash",
      },
+diff --git a/apps/web/src/components/ui/alert-dialog.tsx b/apps/web/src/components/ui/alert-dialog.tsx
+index e3d73ac0..b4c6ec9a 100644
+--- a/apps/web/src/components/ui/alert-dialog.tsx
++++ b/apps/web/src/components/ui/alert-dialog.tsx
+@@ -1,4 +1,5 @@
+ import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
++import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+ import { useRender } from "@base-ui/react/use-render";
+ 
+ import { cn } from "~/lib/utils";
+@@ -18,7 +19,9 @@ import { usePortalContainer } from "./portal-container";
+ function AlertDialog<Payload>(props: AlertDialogPrimitive.Root.Props<Payload>) {
+   return (
+     <ControlledOpenContext value={props.open}>
+-      <AlertDialogPrimitive.Root {...props} />
++      {/* AlertDialog blocks outside presses in Base UI. Use the dialog root so a press on the
++          backdrop dismisses it, and keep the alertdialog role on the popup. */}
++      <DialogPrimitive.Root {...props} modal />
+     </ControlledOpenContext>
+   );
+ }
+@@ -75,6 +78,7 @@ function AlertDialogPopup({
+         initialFocus={initialFocus}
+         render={renderRetainedPopup}
+         {...props}
++        role="alertdialog"
+       />
+     ),
+   });
+diff --git a/apps/web/src/components/ui/dialog.browser.test.tsx b/apps/web/src/components/ui/dialog.browser.test.tsx
+index 3c3f121d..6bc22c3f 100644
+--- a/apps/web/src/components/ui/dialog.browser.test.tsx
++++ b/apps/web/src/components/ui/dialog.browser.test.tsx
+@@ -1,9 +1,12 @@
+-import { describe, expect, it } from "vite-plus/test";
++import { describe, expect, it, vi } from "vite-plus/test";
+ import { page, userEvent } from "vite-plus/test/browser";
+ 
++import "~/index.css";
++
+ import { requestConfirmDialog, resetConfirmDialogForTests } from "~/confirmDialog";
+ import { act, render } from "../../../test/render";
+ import { ConfirmDialogHost } from "../ConfirmDialogHost";
++import { Dialog, DialogPopup, DialogTitle } from "./dialog";
+ 
+ describe("dialog initial focus", () => {
+   it.each([
+@@ -30,3 +33,45 @@ describe("dialog initial focus", () => {
+     },
+   );
+ });
++
++describe("dialog outside dismissal", () => {
++  it("dismisses a confirmation when pressing outside its popup", async () => {
++    resetConfirmDialogForTests();
++    await using _screen = await render(<ConfirmDialogHost />);
++    let confirmation: Promise<boolean> | undefined;
++    await act(() => {
++      confirmation = requestConfirmDialog("Continue?");
++    });
++    await expect.element(page.getByRole("alertdialog")).toBeVisible();
++
++    const viewport = document.querySelector('[data-slot="alert-dialog-viewport"]');
++    expect(viewport).not.toBeNull();
++    await userEvent.click(viewport as Element, { position: { x: 10, y: 10 } });
++
++    await expect(confirmation).resolves.toBe(false);
++    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
++  });
++
++  it("dismisses a dialog on an outside press but not an inside press", async () => {
++    const onOpenChange = vi.fn();
++    await using _screen = await render(
++      <Dialog open onOpenChange={onOpenChange}>
++        <DialogPopup>
++          <DialogTitle>Test dialog</DialogTitle>
++          <button type="button">Inside</button>
++        </DialogPopup>
++      </Dialog>,
++    );
++
++    await userEvent.click(page.getByRole("button", { name: "Inside" }));
++    expect(onOpenChange).not.toHaveBeenCalled();
++
++    const viewport = document.querySelector('[data-slot="dialog-viewport"]');
++    expect(viewport).not.toBeNull();
++    await userEvent.click(viewport as Element, { position: { x: 10, y: 10 } });
++    expect(onOpenChange).toHaveBeenCalledWith(
++      false,
++      expect.objectContaining({ reason: "outside-press" }),
++    );
++  });
++});
 diff --git a/apps/web/src/components/ui/sidebar.tsx b/apps/web/src/components/ui/sidebar.tsx
 index b29b15f7..b82c3000 100644
 --- a/apps/web/src/components/ui/sidebar.tsx
