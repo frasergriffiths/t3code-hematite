@@ -2064,54 +2064,6 @@ index d367e419..82435292 100644
  function timelineRowIsOwnUserMessage(
    row: MessagesTimelineRow | undefined,
  ): row is Extract<MessagesTimelineRow, { kind: "message" }> {
-diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 54d6836c..1fe5910a 100644
---- a/apps/web/src/components/chat/MessagesTimeline.tsx
-+++ b/apps/web/src/components/chat/MessagesTimeline.tsx
-@@ -149,6 +149,7 @@ import {
-   WorkGroupToggleTimelineRow,
- } from "./TimelineWorkGroupRows";
- import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
-+import { orbPresetForWorkEntry, type RespondingOrbPreset } from "./RespondingIndicator";
- import { UserMessageRow } from "./TimelineUserMessageRow";
- import {
-   AssistantTimelineRow,
-@@ -1569,8 +1570,35 @@ const ConversationTimeline = memo(function ConversationTimeline({
-     latestRun?.startedAt != null
-       ? worktreeSetup
-       : null;
-+  const activeWorkEntry = rows.findLast(
-+    (row): row is Extract<MessagesTimelineRow, { kind: "work-live" }> =>
-+      row.kind === "work-live" && row.active,
-+  );
-+  const hasLiveThinkingRow = rows.some(
-+    (row) => row.kind === "thinking" && row.id === "live-activity-row",
-+  );
-+  const hasCompactingRow = rows.some(
-+    (row) =>
-+      (row.kind === "working" && row.compacting === true) ||
-+      (row.kind === "context-compaction" && row.active),
-+  );
-+  const orbPreset: RespondingOrbPreset =
-+    isCompacting || hasCompactingRow
-+      ? "compacting"
-+      : awaitingUser !== null
-+        ? "waiting"
-+        : isPreparingWorktree || providerStarting !== null
-+          ? "waiting"
-+          : activeWorkEntry !== undefined
-+            ? orbPresetForWorkEntry(activeWorkEntry.entry)
-+            : hasLiveThinkingRow
-+              ? "reasoning"
-+              : backgroundWorktreeSetup !== null
-+                ? "background"
-+                : "working";
-   const activityState: TimelineRowActivityState = {
-     isWorking,
-+    orbPreset,
-     isCompacting: compactionAwaitingRow,
-     isRevertingCheckpoint,
-     backgroundWorktreeSetup,
 diff --git a/apps/web/src/components/chat/PanelLayoutControls.tsx b/apps/web/src/components/chat/PanelLayoutControls.tsx
 index 75c51d6a..8ca1d96b 100644
 --- a/apps/web/src/components/chat/PanelLayoutControls.tsx
@@ -2219,14 +2171,12 @@ index 75c51d6a..8ca1d96b 100644
  }
 diff --git a/apps/web/src/components/chat/RespondingIndicator.tsx b/apps/web/src/components/chat/RespondingIndicator.tsx
 new file mode 100644
-index 00000000..a22ddbe1
+index 00000000..8eea4427
 --- /dev/null
 +++ b/apps/web/src/components/chat/RespondingIndicator.tsx
-@@ -0,0 +1,321 @@
-+import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
-+import { Orb, type OrbLook } from "@yogesharc/thinking-orbs";
+@@ -0,0 +1,257 @@
++import { Orb } from "@yogesharc/thinking-orbs";
 +import { useEffect, useState } from "react";
-+import type { WorkLogEntry } from "~/session-logic";
 +
 +import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 +import { cn } from "~/lib/utils";
@@ -2472,77 +2422,15 @@ index 00000000..a22ddbe1
 +  );
 +}
 +
-+/**
-+ * Thinking Orbs presets used by the responding indicator. Each state/preset mirrors what the
-+ * thread is doing: reasoning, searching, running a tool, compacting, waiting, and so on.
-+ */
-+export const RESPONDING_ORB_LOOKS = {
-+  working: { state: "working" },
-+  "working-gyro": { state: "working", variant: "gyro" },
-+  reasoning: { state: "reasoning" },
-+  searching: { state: "searching" },
-+  background: { state: "background" },
-+  waiting: { state: "waiting" },
-+  retrying: { state: "retrying" },
-+  compacting: { state: "compacting" },
-+  "using-tap": { state: "using", variant: "tap" },
-+  "using-scroll": { state: "using", variant: "scroll" },
-+  "using-type": { state: "using", variant: "type" },
-+  "using-zoom": { state: "using", variant: "zoom" },
-+} as const satisfies Record<string, OrbLook>;
-+
-+export type RespondingOrbPreset = keyof typeof RESPONDING_ORB_LOOKS;
-+
-+/** Picks the Thinking Orbs preset that best matches the work a tool entry is doing. */
-+export function orbPresetForWorkEntry(entry: WorkLogEntry): RespondingOrbPreset {
-+  if (entry.sourceActivityKind === "context-compaction") return "compacting";
-+  if (entry.tone === "thinking" || entry.itemType === "reasoning") return "reasoning";
-+  if (entry.itemType === "web_search" || entry.itemType === "file_search") return "searching";
-+  if (entry.viewedImagePath) return "using-zoom";
-+  if (entry.itemType === "file_change" || entry.itemType === "command_execution") {
-+    return "using-type";
-+  }
-+  switch (workEntryIconName(entry)) {
-+    case "brain":
-+      return "reasoning";
-+    case "search":
-+    case "globe":
-+      return "searching";
-+    case "terminal":
-+    case "square-pen":
-+    case "code":
-+      return "using-type";
-+    case "eye":
-+      return "using-scroll";
-+    case "browser":
-+    case "computer":
-+    case "device":
-+      return "using-tap";
-+    case "bot":
-+      return "working-gyro";
-+    case "message-circle":
-+      return "waiting";
-+    case "circle-alert":
-+    case "x":
-+      return "retrying";
-+    case "zap":
-+      return "background";
-+    default:
-+      return "using-tap";
-+  }
-+}
-+
++/** One fixed Thinking Orbs look: the working state, spinning without switching styles. */
 +export function RespondingOrb({
-+  preset = "working",
 +  size = 16,
 +  className,
 +}: {
-+  readonly preset?: RespondingOrbPreset;
 +  readonly size?: number;
 +  readonly className?: string;
 +}) {
-+  const look: OrbLook = RESPONDING_ORB_LOOKS[preset];
-+  return <Orb {...look} className={cn("shrink-0 text-foreground", className)} size={size} />;
++  return <Orb state="working" className={cn("shrink-0 text-foreground", className)} size={size} />;
 +}
 diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
 index d4c5c1c3..fa570756 100644
@@ -2600,7 +2488,7 @@ index d4c5c1c3..fa570756 100644
              aria-label={gt`Close side chat`}
              onClick={props.onClose}
 diff --git a/apps/web/src/components/chat/TimelineWorkGroupRows.tsx b/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
-index f2045f64..6ff34783 100644
+index f2045f64..8fda011c 100644
 --- a/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
 +++ b/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
 @@ -25,7 +25,7 @@ import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
@@ -2620,14 +2508,13 @@ index f2045f64..6ff34783 100644
  import {
    failedToolIconClassName,
    toolIconAcceptsTint,
-@@ -401,46 +402,54 @@ export function WorkDisclosure({
+@@ -401,46 +402,52 @@ export function WorkDisclosure({
  
  export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
    const { onToggleWorkGroup } = use(TimelineRowCtx);
 -  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
-+  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup, orbPreset } =
-     use(TimelineRowActivityCtx);
-   const compacting = row.compacting === true || isCompacting;
+-    use(TimelineRowActivityCtx);
+-  const compacting = row.compacting === true || isCompacting;
 -  const shimmer = isPreparingWorktree || compacting;
 -  const label = isPreparingWorktree ? (
 -    <T>Setting up worktree…</T>
@@ -2639,6 +2526,7 @@ index f2045f64..6ff34783 100644
 -    </T>
 -  ) : (
 -    <T>Working...</T>
++  const { isPreparingWorktree, backgroundWorktreeSetup } = use(TimelineRowActivityCtx);
 +  const specialLabel = isPreparingWorktree ? <T>Setting up worktree…</T> : null;
 +  const respondingLabel = (
 +    <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -2681,7 +2569,7 @@ index f2045f64..6ff34783 100644
 -          </span>
 -        )}
 +        <span className="inline-flex min-w-0 items-center gap-1.5">
-+          <RespondingOrb preset={compacting ? "compacting" : orbPreset} />
++          <RespondingOrb />
 +          {agents ? (
 +            <WorkDisclosure
 +              label={label}
@@ -2704,7 +2592,7 @@ index f2045f64..6ff34783 100644
          {backgroundWorktreeSetup ? (
            <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
          ) : null}
-@@ -486,23 +495,6 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
+@@ -486,23 +493,6 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
    );
  }
  
@@ -2728,27 +2616,6 @@ index f2045f64..6ff34783 100644
  export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "thinking" }> }) {
    const ctx = use(TimelineRowCtx);
    const gt = useGT();
-diff --git a/apps/web/src/components/chat/timelineRowContext.ts b/apps/web/src/components/chat/timelineRowContext.ts
-index 8d9e95c4..d6a4626b 100644
---- a/apps/web/src/components/chat/timelineRowContext.ts
-+++ b/apps/web/src/components/chat/timelineRowContext.ts
-@@ -32,6 +32,7 @@ import { type MessagesTimelineRow, type WorkGroupScrollAnchor } from "./Messages
- import { type TimestampFormat } from "@t3tools/contracts/settings";
- import type { TurnItemDetailSource } from "../../state/queries";
- import { type HandoffTimelineRun } from "./V2LifecycleRow";
-+import type { RespondingOrbPreset } from "./RespondingIndicator";
- 
- /**
-  * Where an expanded row reads an item's detail and a command's output. The owner's rows read them
-@@ -116,6 +117,8 @@ export interface TimelineRowSharedState {
- 
- export interface TimelineRowActivityState {
-   isWorking: boolean;
-+  /** Thinking Orbs preset matching what the thread is doing right now. */
-+  orbPreset: RespondingOrbPreset;
-   isCompacting: boolean;
-   isRevertingCheckpoint: boolean;
-   awaitingUser: boolean;
 diff --git a/apps/web/src/components/chat/useChatTerminalActions.ts b/apps/web/src/components/chat/useChatTerminalActions.ts
 index 3970865c..57da1528 100644
 --- a/apps/web/src/components/chat/useChatTerminalActions.ts
