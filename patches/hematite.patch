@@ -1,3 +1,15 @@
+diff --git a/apps/web/package.json b/apps/web/package.json
+index 9884b9ec..e78eb228 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -52,6 +52,7 @@
+     "@tiptap/pm": "^3.31.3",
+     "@tiptap/react": "^3.31.3",
+     "@tiptap/starter-kit": "^3.31.3",
++    "@yogesharc/thinking-orbs": "0.1.2",
+     "canvas-confetti": "1.9.4",
+     "class-variance-authority": "^0.7.1",
+     "diff": "9.0.0",
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
 index a1431069..323078cc 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
@@ -1640,24 +1652,51 @@ index cd777288..00000000
 -    />
 -  ));
 -}
+diff --git a/apps/web/src/components/chat/ComposerPrimaryActions.tsx b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
+index 59efaba6..761d35ab 100644
+--- a/apps/web/src/components/chat/ComposerPrimaryActions.tsx
++++ b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
+@@ -26,7 +26,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
+ import { useShortcutModifierState } from "../../shortcutModifierState";
+ import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
+ import { Button } from "../ui/button";
+-import { Spinner } from "../ui/spinner";
++import { RespondingOrb } from "./RespondingIndicator";
+ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import {
+@@ -543,7 +543,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+         </span>
+       ) : null}
+       {isBusyOrHeld ? (
+-        <Spinner size="sm" aria-hidden="true" />
++        <RespondingOrb />
+       ) : showResume ? (
+         <PlayIcon className="size-4 fill-current" aria-hidden="true" />
+       ) : isEditingQueuedMessage ? (
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index 8418036e..db1370cc 100644
+index 8418036e..88ae1c23 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-@@ -62,6 +62,7 @@ import { collectThreadFindRanges } from "./threadFindHighlights";
+@@ -62,6 +62,8 @@ import { collectThreadFindRanges } from "./threadFindHighlights";
  import { __setClientSettingsForTests } from "../../hooks/useSettings";
  import { rememberTimelinePosition } from "./timelineScrollAnchoring";
  import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 +import { HEMATITE_THEME } from "@t3tools/shared/themePalettes";
++import { SPINNER_VERBS } from "./RespondingIndicator";
  
  const environmentQuery = vi.hoisted(() => ({
    error: "Pull request not found" as string | null,
-@@ -759,6 +760,40 @@ describe("MessagesTimeline work rows", () => {
+@@ -759,6 +761,61 @@ describe("MessagesTimeline work rows", () => {
      await expect.element(work).toHaveAttribute("aria-expanded", "false");
    });
  
-+  it("shows an animated stock spinner in the working row while an agent responds", async () => {
++  it("shows the responding orb, a full-library spinner verb and the timer on the bottom row", async () => {
 +    setup();
++    expect(SPINNER_VERBS).toHaveLength(198);
++    expect(new Set(SPINNER_VERBS).size).toBe(198);
++    expect(SPINNER_VERBS).toEqual(expect.arrayContaining(["Clauding", "Gitifying", "Spinning"]));
++
 +    const style = document.createElement("style");
 +    style.textContent = HEMATITE_THEME.css ?? "";
 +    document.head.append(style);
@@ -1673,26 +1712,336 @@ index 8418036e..db1370cc 100644
 +      root.classList.toggle("dark", previousDark);
 +    });
 +
-+    const runId = RunId.make("working-spinner-run");
++    const runId = RunId.make("working-orb-run");
 +    await using screen = await renderTimeline(
-+      [message("Show me progress", { runId }, "user-message")],
-+      { isWorking: true, runningRunId: runId },
++      [
++        message("Show me progress", { runId }, "user-message"),
++        message(
++          "Still working on it.",
++          { role: "assistant", runId, streaming: true },
++          "assistant-stream",
++        ),
++      ],
++      { isWorking: true, runningRunId: runId, activeTurnStartedAt: CREATED_AT },
 +    );
-+    const workingRow = screen.container.querySelector('[data-timeline-row-kind="working"]');
-+    expect(workingRow).not.toBeNull();
-+    const spinner = workingRow!.querySelector<SVGElement>('svg[role="status"]');
-+    expect(spinner).not.toBeNull();
-+    expect(spinner!.classList.contains("motion-safe:visible-animate-spin")).toBe(true);
-+    const computed = getComputedStyle(spinner!);
-+    expect(computed.animationName).toBe("spin");
-+    expect(computed.animationDuration).toBe("1s");
-+    expect(computed.animationPlayState).toBe("running");
-+    await expect.element(spinner!).toBeVisible();
++
++    const timelineRows = [...screen.container.querySelectorAll("[data-timeline-row-id]")];
++    const workingRow = timelineRows.at(-1);
++    expect(workingRow?.getAttribute("data-timeline-row-kind")).toBe("working");
++    const text = workingRow?.textContent ?? "";
++    expect(text).toContain("Working");
++    expect(SPINNER_VERBS.some((verb) => text.includes(`${verb}…`))).toBe(true);
++
++    const orb = workingRow?.querySelector<SVGSVGElement>('svg[aria-hidden="true"]');
++    expect(orb).not.toBeNull();
++    expect(orb!.getBoundingClientRect().width).toBe(16);
++    await vi.waitFor(() => {
++      expect(orb!.querySelectorAll("circle").length).toBeGreaterThan(0);
++    });
++    const positions = () =>
++      [...orb!.querySelectorAll("circle")].map((circle) => circle.getAttribute("cx")).join(",");
++    const before = positions();
++    await vi.waitFor(() => {
++      expect(positions()).not.toBe(before);
++    });
 +  });
 +
    it("wraps fetched file reads and highlights more lines as they scroll into view", async () => {
      setup();
      const path = "/repo/src/a/long/path/to/worker.ts";
+diff --git a/apps/web/src/components/chat/MessagesTimeline.logic.test.ts b/apps/web/src/components/chat/MessagesTimeline.logic.test.ts
+index cd259526..9b0d5f09 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.logic.test.ts
++++ b/apps/web/src/components/chat/MessagesTimeline.logic.test.ts
+@@ -310,7 +310,8 @@ describe("deriveMessagesTimelineRows", () => {
+         label: "Context compacted 899K → 19K tokens",
+         tokenCounts: { before: "899K", after: "19K" },
+       });
+-      expect(completedRows.at(-1)?.kind).toBe("thinking");
++      expect(completedRows.at(-1)?.kind).toBe("working");
++      expect(completedRows.at(-2)?.kind).toBe("thinking");
+ 
+       const settledRows = deriveMessagesTimelineRows({
+         ...input,
+@@ -720,12 +721,13 @@ describe("deriveMessagesTimelineRows", () => {
+       "turn-fold:turn-1",
+       "assistant-final-entry",
+       "user-followup-entry",
+-      "working-indicator-row",
+       "live-activity-row",
++      "working-indicator-row",
+     ]);
+     const finalRow = rows.find((row) => row.id === "assistant-final-entry");
+     expect(finalRow?.kind === "message" && finalRow.showAssistantMeta).toBe(true);
+-    expect(rows.at(-1)).toMatchObject({ kind: "thinking" });
++    expect(rows.at(-1)).toMatchObject({ kind: "working" });
++    expect(rows.at(-2)).toMatchObject({ kind: "thinking" });
+   });
+ 
+   it("does not show Thinking once the provider turn has ended or its reply is streaming", () => {
+@@ -758,7 +760,9 @@ describe("deriveMessagesTimelineRows", () => {
+       supportsConversationRollback: false,
+     };
+ 
+-    expect(deriveMessagesTimelineRows(input).at(-1)?.kind).toBe("thinking");
++    const workingRows = deriveMessagesTimelineRows(input);
++    expect(workingRows.at(-1)?.kind).toBe("working");
++    expect(workingRows.at(-2)?.kind).toBe("thinking");
+     const ended = deriveMessagesTimelineRows({
+       ...input,
+       latestRun: { ...input.latestRun, turnEnded: true },
+@@ -785,7 +789,11 @@ describe("deriveMessagesTimelineRows", () => {
+         },
+       ],
+     });
+-    expect(streamingReply.at(-1)?.id).toBe("assistant-entry");
++    expect(streamingReply.at(-1)).toMatchObject({
++      kind: "working",
++      id: "working-indicator-row",
++    });
++    expect(streamingReply.at(-2)?.id).toBe("assistant-entry");
+     expect(streamingReply.some((row) => row.kind === "thinking")).toBe(false);
+   });
+ 
+@@ -850,7 +858,7 @@ describe("deriveMessagesTimelineRows", () => {
+       supportsConversationRollback: false,
+     });
+ 
+-    expect(rows.map((row) => row.kind)).toEqual(["working", "work-live"]);
++    expect(rows.map((row) => row.kind)).toEqual(["work-live", "working"]);
+     expect(rows.some((row) => row.kind === "thinking")).toBe(false);
+     expect(rows.find((row) => row.kind === "work-live")).toMatchObject({
+       entry: { id: "running-command" },
+@@ -1004,8 +1012,8 @@ describe("deriveMessagesTimelineRows", () => {
+       "fold:Worked for 8s",
+       "assistant:launch-answer",
+       "user:resume",
+-      "working",
+       "work-live",
++      "working",
+     ]);
+ 
+     expect(shape(rows({ resume: "failed", working: false }))).toEqual([
+@@ -1129,10 +1137,10 @@ describe("deriveMessagesTimelineRows", () => {
+     ]);
+     expect(shape(rows(false))).toEqual([
+       "user:prompt",
+-      "working",
+       "work:before",
+       "work:question",
+       "work-live:after + running",
++      "working",
+     ]);
+   });
+ 
+@@ -1298,13 +1306,15 @@ describe("deriveMessagesTimelineRows", () => {
+     expect(runningActivityRow).toMatchObject({ kind: "work-live", active: true });
+     expect(completedActivityRow).toMatchObject({ kind: "work-live", active: true });
+     expect(failedRows.some((row) => row.kind === "work-live")).toBe(false);
+-    expect(failedRows.at(-1)).toMatchObject({ kind: "thinking", id: "live-activity-row" });
+-    const failedThinkingRow = failedRows.at(-1);
++    expect(failedRows.at(-1)).toMatchObject({ kind: "working", id: "working-indicator-row" });
++    expect(failedRows.at(-2)).toMatchObject({ kind: "thinking", id: "live-activity-row" });
++    const failedThinkingRow = failedRows.at(-2);
+     const failedGroupId =
+       failedThinkingRow?.kind === "thinking" ? failedThinkingRow.groupId : undefined;
+     expect(failedGroupId).toBeDefined();
+     const expandedFailedRows = deriveRows("failed", new Set([failedGroupId!]));
+-    expect(expandedFailedRows.slice(-2)).toMatchObject([
++    expect(expandedFailedRows.map((row) => row.kind)).toEqual(["thinking", "work", "working"]);
++    expect(expandedFailedRows.slice(0, 2)).toMatchObject([
+       { kind: "thinking", id: "live-activity-row", expanded: true },
+       {
+         kind: "work",
+@@ -1313,7 +1323,8 @@ describe("deriveMessagesTimelineRows", () => {
+       },
+     ]);
+     expect(declinedRows.find((row) => row.kind === "work-live")).toMatchObject({ active: false });
+-    expect(declinedRows.at(-1)).toMatchObject({ kind: "thinking", id: "live-activity-row" });
++    expect(declinedRows.at(-1)).toMatchObject({ kind: "working", id: "working-indicator-row" });
++    expect(declinedRows.at(-2)).toMatchObject({ kind: "thinking", id: "live-activity-row" });
+     expect(initialRows.filter((row) => row.id === "live-activity-row")).toHaveLength(1);
+     expect(runningRows.filter((row) => row.id === "live-activity-row")).toHaveLength(1);
+     expect(completedRows.filter((row) => row.id === "live-activity-row")).toHaveLength(1);
+@@ -1614,15 +1625,15 @@ describe("v2 run and attempt history", () => {
+     expect(rows([user, steer, step, passed, final], "zen")).toEqual(["user", "steer", "final"]);
+     expect(rows([user, steer, answer, step], "zen", running)).toEqual([
+       "user",
+-      "working-indicator-row",
+       "steer",
+       "answer",
+       "live-activity-row",
++      "working-indicator-row",
+     ]);
+     expect(rows([user, step, passed], "zen", running)).toEqual([
+       "user",
+-      "working-indicator-row",
+       "live-activity-row",
++      "working-indicator-row",
+     ]);
+     expect(liveAnswerPreview([user, step, passed])).toBe("step");
+     expect(rows(turn, "zen", ended)).toEqual(["user", "final"]);
+@@ -1650,8 +1661,8 @@ describe("v2 run and attempt history", () => {
+       "user",
+       "final",
+       "wake",
+-      "working-indicator-row",
+       "live-activity-row",
++      "working-indicator-row",
+     ]);
+   });
+   it("collapses only output from a superseded V2 attempt within the active logical run", () => {
+@@ -3353,7 +3364,6 @@ it("keeps the working header in place across worktree setup handoff", () => {
+     worktreeSetup: snapshot,
+   });
+   expect(withoutMessages).toEqual([
+-    { kind: "working", id: "working-indicator-row", createdAt: snapshot.startedAt },
+     {
+       kind: "worktree-setup",
+       id: "worktree-setup-row",
+@@ -3361,6 +3371,7 @@ it("keeps the working header in place across worktree setup handoff", () => {
+       snapshot,
+       embedded: false,
+     },
++    { kind: "working", id: "working-indicator-row", createdAt: snapshot.startedAt },
+   ]);
+ 
+   const withMessages = deriveMessagesTimelineRows({
+@@ -3374,8 +3385,8 @@ it("keeps the working header in place across worktree setup handoff", () => {
+   expect(withMessages.map((row) => row.kind)).toEqual([
+     "message",
+     "worktree-setup",
+-    "working",
+     "message",
++    "working",
+   ]);
+ 
+   const stage = (id: "agent" | "setup-script", status: "done" | "running") =>
+@@ -3407,7 +3418,7 @@ it("keeps the working header in place across worktree setup handoff", () => {
+     supportsConversationRollback: false,
+     worktreeSetup: asyncSnapshot,
+   });
+-  expect(asyncRows.map((row) => row.kind)).toEqual(["message", "working", "thinking"]);
++  expect(asyncRows.map((row) => row.kind)).toEqual(["message", "thinking", "working"]);
+ 
+   const endedTurnRows = deriveMessagesTimelineRows({
+     timelineEntries: [userEntry],
+@@ -3444,8 +3455,8 @@ it("keeps the working header in place across worktree setup handoff", () => {
+     supportsConversationRollback: false,
+     worktreeSetup: asyncSnapshot,
+   });
+-  expect(handoffRows.map((row) => row.kind)).toEqual(["message", "working", "worktree-setup"]);
+-  expect(handoffRows[2]).toMatchObject({ kind: "worktree-setup", embedded: false });
++  expect(handoffRows.map((row) => row.kind)).toEqual(["message", "worktree-setup", "working"]);
++  expect(handoffRows[1]).toMatchObject({ kind: "worktree-setup", embedded: false });
+ 
+   const settledRows = deriveMessagesTimelineRows({
+     timelineEntries: [userEntry],
+@@ -3459,7 +3470,7 @@ it("keeps the working header in place across worktree setup handoff", () => {
+       stages: [stage("setup-script", "done"), stage("agent", "done")],
+     },
+   });
+-  expect(settledRows.map((row) => row.kind)).toEqual(["message", "working", "worktree-setup"]);
++  expect(settledRows.map((row) => row.kind)).toEqual(["message", "worktree-setup", "working"]);
+ 
+   const finishedRows = deriveMessagesTimelineRows({
+     timelineEntries: [userEntry],
+@@ -3473,7 +3484,7 @@ it("keeps the working header in place across worktree setup handoff", () => {
+       stages: [stage("setup-script", "done"), stage("agent", "done")],
+     },
+   });
+-  expect(finishedRows.map((row) => row.kind)).toEqual(["message", "working", "thinking"]);
++  expect(finishedRows.map((row) => row.kind)).toEqual(["message", "thinking", "working"]);
+ 
+   const followUpEntry = {
+     ...userEntry,
+diff --git a/apps/web/src/components/chat/MessagesTimeline.logic.ts b/apps/web/src/components/chat/MessagesTimeline.logic.ts
+index d367e419..82435292 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.logic.ts
++++ b/apps/web/src/components/chat/MessagesTimeline.logic.ts
+@@ -2978,8 +2978,10 @@ export function deriveMessagesTimelineRows(
+       revertTurnCount: revertTurnCountByUserMessageId.get(steer.message.id),
+     });
+   }
+-  const result = attachTrailingToolGroupsToAssistant(
+-    attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
++  const result = placeRespondingRowAtEnd(
++    attachTrailingToolGroupsToAssistant(
++      attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
++    ),
+   );
+   return result.map((row, index) => {
+     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
+@@ -2996,6 +2998,21 @@ export function deriveMessagesTimelineRows(
+   });
+ }
+ 
++/** Keep the responding indicator at the bottom of whatever the agent is currently saying or running. */
++function placeRespondingRowAtEnd(
++  rows: ReadonlyArray<MessagesTimelineRow>,
++): ReadonlyArray<MessagesTimelineRow> {
++  const workingIndex = rows.findIndex(
++    (row) => row.kind === "working" && row.id === "working-indicator-row",
++  );
++  if (workingIndex < 0 || workingIndex === rows.length - 1) return rows;
++  const reordered = rows.slice();
++  const [working] = reordered.splice(workingIndex, 1);
++  if (!working) return rows;
++  reordered.push(working);
++  return reordered;
++}
++
+ function timelineRowIsOwnUserMessage(
+   row: MessagesTimelineRow | undefined,
+ ): row is Extract<MessagesTimelineRow, { kind: "message" }> {
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 54d6836c..1fe5910a 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -149,6 +149,7 @@ import {
+   WorkGroupToggleTimelineRow,
+ } from "./TimelineWorkGroupRows";
+ import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
++import { orbPresetForWorkEntry, type RespondingOrbPreset } from "./RespondingIndicator";
+ import { UserMessageRow } from "./TimelineUserMessageRow";
+ import {
+   AssistantTimelineRow,
+@@ -1569,8 +1570,35 @@ const ConversationTimeline = memo(function ConversationTimeline({
+     latestRun?.startedAt != null
+       ? worktreeSetup
+       : null;
++  const activeWorkEntry = rows.findLast(
++    (row): row is Extract<MessagesTimelineRow, { kind: "work-live" }> =>
++      row.kind === "work-live" && row.active,
++  );
++  const hasLiveThinkingRow = rows.some(
++    (row) => row.kind === "thinking" && row.id === "live-activity-row",
++  );
++  const hasCompactingRow = rows.some(
++    (row) =>
++      (row.kind === "working" && row.compacting === true) ||
++      (row.kind === "context-compaction" && row.active),
++  );
++  const orbPreset: RespondingOrbPreset =
++    isCompacting || hasCompactingRow
++      ? "compacting"
++      : awaitingUser !== null
++        ? "waiting"
++        : isPreparingWorktree || providerStarting !== null
++          ? "waiting"
++          : activeWorkEntry !== undefined
++            ? orbPresetForWorkEntry(activeWorkEntry.entry)
++            : hasLiveThinkingRow
++              ? "reasoning"
++              : backgroundWorktreeSetup !== null
++                ? "background"
++                : "working";
+   const activityState: TimelineRowActivityState = {
+     isWorking,
++    orbPreset,
+     isCompacting: compactionAwaitingRow,
+     isRevertingCheckpoint,
+     backgroundWorktreeSetup,
 diff --git a/apps/web/src/components/chat/PanelLayoutControls.tsx b/apps/web/src/components/chat/PanelLayoutControls.tsx
 index 75c51d6a..8ca1d96b 100644
 --- a/apps/web/src/components/chat/PanelLayoutControls.tsx
@@ -1798,6 +2147,335 @@ index 75c51d6a..8ca1d96b 100644
      </div>
    );
  }
+diff --git a/apps/web/src/components/chat/RespondingIndicator.tsx b/apps/web/src/components/chat/RespondingIndicator.tsx
+new file mode 100644
+index 00000000..447063fe
+--- /dev/null
++++ b/apps/web/src/components/chat/RespondingIndicator.tsx
+@@ -0,0 +1,323 @@
++import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
++import { Orb, type OrbLook } from "@yogesharc/thinking-orbs";
++import { useEffect, useState } from "react";
++import type { WorkLogEntry } from "~/session-logic";
++
++import { observeVisibleAnimation } from "~/lib/visibleAnimation";
++import { cn } from "~/lib/utils";
++import { ActivityShimmerOverlay } from "./TimelineRowParts";
++
++/**
++ * Every spinner verb listed at https://alxandrws.com/claude-code-spinner-words/
++ * (all 198, including retired verbs and brand-flavoured ones).
++ */
++export const SPINNER_VERBS = [
++  "Accomplishing",
++  "Actioning",
++  "Actualizing",
++  "Architecting",
++  "Baking",
++  "Beaming",
++  "Beboppin'",
++  "Befuddling",
++  "Billowing",
++  "Blanching",
++  "Bloviating",
++  "Boogieing",
++  "Boondoggling",
++  "Booping",
++  "Bootstrapping",
++  "Brewing",
++  "Bunning",
++  "Burrowing",
++  "Calculating",
++  "Canoodling",
++  "Caramelizing",
++  "Cascading",
++  "Catapulting",
++  "Cerebrating",
++  "Channeling",
++  "Choreographing",
++  "Churning",
++  "Clauding",
++  "Coalescing",
++  "Cogitating",
++  "Combobulating",
++  "Composing",
++  "Computing",
++  "Concocting",
++  "Conjuring",
++  "Considering",
++  "Contemplating",
++  "Cooking",
++  "Crafting",
++  "Creating",
++  "Crunching",
++  "Crystallizing",
++  "Cultivating",
++  "Deciphering",
++  "Deliberating",
++  "Determining",
++  "Dilly-dallying",
++  "Discombobulating",
++  "Divining",
++  "Doing",
++  "Doodling",
++  "Drizzling",
++  "Ebbing",
++  "Effecting",
++  "Elucidating",
++  "Embellishing",
++  "Enchanting",
++  "Envisioning",
++  "Evaporating",
++  "Fermenting",
++  "Fiddle-faddling",
++  "Finagling",
++  "Flambéing",
++  "Flibbertigibbeting",
++  "Flowing",
++  "Flummoxing",
++  "Fluttering",
++  "Forging",
++  "Forming",
++  "Frolicking",
++  "Frosting",
++  "Gallivanting",
++  "Galloping",
++  "Garnishing",
++  "Generating",
++  "Germinating",
++  "Gesticulating",
++  "Gitifying",
++  "Grooving",
++  "Gusting",
++  "Harmonizing",
++  "Hashing",
++  "Hatching",
++  "Herding",
++  "Honking",
++  "Hullaballooing",
++  "Hustling",
++  "Hyperspacing",
++  "Ideating",
++  "Imagining",
++  "Improvising",
++  "Incubating",
++  "Inferring",
++  "Infusing",
++  "Ionizing",
++  "Jitterbugging",
++  "Jiving",
++  "Julienning",
++  "Kerfuffling",
++  "Kneading",
++  "Leavening",
++  "Levitating",
++  "Lollygagging",
++  "Manifesting",
++  "Marinating",
++  "Meandering",
++  "Metamorphosing",
++  "Misting",
++  "Moonwalking",
++  "Moseying",
++  "Mulling",
++  "Musing",
++  "Mustering",
++  "Nebulizing",
++  "Nesting",
++  "Newspapering",
++  "Noodling",
++  "Nucleating",
++  "Onioning",
++  "Orbiting",
++  "Orchestrating",
++  "Osmosing",
++  "Perambulating",
++  "Percolating",
++  "Perusing",
++  "Philosophizing",
++  "Photosynthesizing",
++  "Polishing",
++  "Pollinating",
++  "Pondering",
++  "Pontificating",
++  "Pouncing",
++  "Precipitating",
++  "Prestidigitating",
++  "Processing",
++  "Proofing",
++  "Propagating",
++  "Puttering",
++  "Puzzling",
++  "Quantumizing",
++  "Razzle-dazzling",
++  "Razzmatazzing",
++  "Recombobulating",
++  "Reticulating",
++  "Roosting",
++  "Ruminating",
++  "Sautéing",
++  "Scampering",
++  "Scheming",
++  "Schlepping",
++  "Scurrying",
++  "Seasoning",
++  "Shenaniganing",
++  "Shimmying",
++  "Shucking",
++  "Simmering",
++  "Skedaddling",
++  "Sketching",
++  "Slithering",
++  "Smooshing",
++  "Sock-hopping",
++  "Spelunking",
++  "Spinning",
++  "Sprouting",
++  "Stewing",
++  "Sublimating",
++  "Sussing",
++  "Swirling",
++  "Swooping",
++  "Symbioting",
++  "Synthesizing",
++  "Tempering",
++  "Thinking",
++  "Thundering",
++  "Tinkering",
++  "Tomfoolering",
++  "Topsy-turvying",
++  "Transfiguring",
++  "Transmogrifying",
++  "Transmuting",
++  "Twisting",
++  "Undulating",
++  "Unfurling",
++  "Unraveling",
++  "Vibing",
++  "Waddling",
++  "Wandering",
++  "Warping",
++  "Whatchamacalliting",
++  "Whirlpooling",
++  "Whirring",
++  "Whisking",
++  "Wibbling",
++  "Wizarding",
++  "Working",
++  "Wrangling",
++  "Zesting",
++  "Zigzagging",
++] as const;
++
++const VERB_INTERVAL_MS = 3600;
++/** Walks every spinner verb from a random start so the full list plays before any repeat. */
++export function useSpinnerVerb(active = true): string {
++  const [index, setIndex] = useState(() => Math.floor(Math.random() * SPINNER_VERBS.length));
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- advances the spinner verb on a timer while the response is active
++  useEffect(() => {
++    if (!active) return;
++    const timer = window.setInterval(() => {
++      setIndex((current) => (current + 1) % SPINNER_VERBS.length);
++    }, VERB_INTERVAL_MS);
++    return () => window.clearInterval(timer);
++  }, [active]);
++  return SPINNER_VERBS[index]!;
++}
++
++/** A shimmering rotating verb for the active response row. */
++export function SpinnerVerb({
++  active = true,
++  className,
++}: {
++  readonly active?: boolean;
++  readonly className?: string;
++}) {
++  const verb = useSpinnerVerb(active);
++  const text = `${verb}…`;
++  return (
++    <span
++      aria-hidden
++      className={cn("relative inline-block min-w-0 align-bottom whitespace-nowrap", className)}
++      ref={observeVisibleAnimation}
++    >
++      <span className="relative z-0">{text}</span>
++      <ActivityShimmerOverlay>{text}</ActivityShimmerOverlay>
++    </span>
++  );
++}
++
++/**
++ * Thinking Orbs presets used by the responding indicator. Each state/preset mirrors what the
++ * thread is doing: reasoning, searching, running a tool, compacting, waiting, and so on.
++ */
++export const RESPONDING_ORB_LOOKS = {
++  working: { state: "working" },
++  "working-gyro": { state: "working", variant: "gyro" },
++  reasoning: { state: "reasoning" },
++  searching: { state: "searching" },
++  background: { state: "background" },
++  waiting: { state: "waiting" },
++  retrying: { state: "retrying" },
++  compacting: { state: "compacting" },
++  "using-tap": { state: "using", variant: "tap" },
++  "using-scroll": { state: "using", variant: "scroll" },
++  "using-type": { state: "using", variant: "type" },
++  "using-zoom": { state: "using", variant: "zoom" },
++} as const satisfies Record<string, OrbLook>;
++
++export type RespondingOrbPreset = keyof typeof RESPONDING_ORB_LOOKS;
++
++/** Picks the Thinking Orbs preset that best matches the work a tool entry is doing. */
++export function orbPresetForWorkEntry(entry: WorkLogEntry): RespondingOrbPreset {
++  if (entry.sourceActivityKind === "context-compaction") return "compacting";
++  if (entry.tone === "thinking" || entry.itemType === "reasoning") return "reasoning";
++  if (entry.itemType === "web_search" || entry.itemType === "file_search") return "searching";
++  if (entry.viewedImagePath) return "using-zoom";
++  if (entry.itemType === "file_change" || entry.itemType === "command_execution") {
++    return "using-type";
++  }
++  switch (workEntryIconName(entry)) {
++    case "brain":
++      return "reasoning";
++    case "search":
++    case "globe":
++      return "searching";
++    case "terminal":
++    case "square-pen":
++    case "code":
++      return "using-type";
++    case "eye":
++      return "using-scroll";
++    case "browser":
++    case "computer":
++    case "device":
++      return "using-tap";
++    case "bot":
++      return "working-gyro";
++    case "message-circle":
++      return "waiting";
++    case "circle-alert":
++    case "x":
++      return "retrying";
++    case "zap":
++      return "background";
++    default:
++      return "using-tap";
++  }
++}
++
++export function RespondingOrb({
++  preset = "working",
++  size = 16,
++  className,
++}: {
++  readonly preset?: RespondingOrbPreset;
++  readonly size?: number;
++  readonly className?: string;
++}) {
++  const look: OrbLook = RESPONDING_ORB_LOOKS[preset];
++  return <Orb {...look} className={cn("shrink-0 text-foreground", className)} size={size} />;
++}
 diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
 index d4c5c1c3..fa570756 100644
 --- a/apps/web/src/components/chat/SideThreadPane.tsx
@@ -1854,10 +2532,63 @@ index d4c5c1c3..fa570756 100644
              aria-label={gt`Close side chat`}
              onClick={props.onClose}
 diff --git a/apps/web/src/components/chat/TimelineWorkGroupRows.tsx b/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
-index f2045f64..de0bf691 100644
+index f2045f64..6ff34783 100644
 --- a/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
 +++ b/apps/web/src/components/chat/TimelineWorkGroupRows.tsx
-@@ -422,25 +422,28 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
+@@ -25,7 +25,7 @@ import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
+ import ChatMarkdown from "../ChatMarkdown";
+ import { escapeAsterisksOutsideMath } from "~/markdown/wordsHast";
+ import { assetMediaActionsSource } from "./ChatMarkdownMedia";
+-import { ChevronDownIcon, ChevronRightIcon, Minimize2Icon, XIcon } from "lucide-react";
++import { ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
+ import { Button } from "../ui/button";
+ import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
+ import {
+@@ -51,6 +51,7 @@ import {
+ } from "./timelineRowContext";
+ import { ProviderStartingIcon } from "./ProviderStartingIcon";
+ import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
++import { RespondingOrb, SpinnerVerb } from "./RespondingIndicator";
+ import {
+   failedToolIconClassName,
+   toolIconAcceptsTint,
+@@ -401,46 +402,54 @@ export function WorkDisclosure({
+ 
+ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
+   const { onToggleWorkGroup } = use(TimelineRowCtx);
+-  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
++  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup, orbPreset } =
+     use(TimelineRowActivityCtx);
+   const compacting = row.compacting === true || isCompacting;
+-  const shimmer = isPreparingWorktree || compacting;
+-  const label = isPreparingWorktree ? (
+-    <T>Setting up worktree…</T>
+-  ) : compacting ? (
+-    <CompactingLabel createdAt={row.createdAt} />
+-  ) : row.createdAt ? (
+-    <T>
+-      Working for <WorkingTimer createdAt={row.createdAt} />
+-    </T>
+-  ) : (
+-    <T>Working...</T>
++  const specialLabel = isPreparingWorktree ? <T>Setting up worktree…</T> : null;
++  const respondingLabel = (
++    <span className="inline-flex min-w-0 items-center gap-1.5">
++      <span className="sr-only">
++        <T>Working</T>
++      </span>
++      <SpinnerVerb />
++      {row.createdAt ? (
++        <span className="shrink-0 text-xs text-secondary-label tabular-nums">
++          · <WorkingTimer createdAt={row.createdAt} />
++        </span>
++      ) : null}
++    </span>
+   );
++  const label = specialLabel ?? respondingLabel;
+   const agents = row.agents;
+   return (
+     <div className="border-b border-border/60 pb-2 pt-1 select-none">
        <div
          className={cn(
            "flex min-w-0 gap-2 text-sm leading-relaxed text-muted-foreground tabular-nums",
@@ -1882,7 +2613,7 @@ index f2045f64..de0bf691 100644
 -          </span>
 -        )}
 +        <span className="inline-flex min-w-0 items-center gap-1.5">
-+          <Spinner size="sm" tone="muted" className="shrink-0" aria-hidden="true" />
++          <RespondingOrb preset={compacting ? "compacting" : orbPreset} />
 +          {agents ? (
 +            <WorkDisclosure
 +              label={label}
@@ -1890,19 +2621,66 @@ index f2045f64..de0bf691 100644
 +              agents={agents}
 +              onToggle={() => onToggleWorkGroup(agents.groupId, row.id)}
 +            />
-+          ) : (
++          ) : specialLabel ? (
 +            <span
-+              ref={shimmer ? observeVisibleAnimation : undefined}
++              ref={observeVisibleAnimation}
 +              className="relative shrink-0 overflow-hidden whitespace-nowrap"
 +            >
-+              {label}
-+              {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
++              {specialLabel}
++              <ActivityShimmerOverlay>{specialLabel}</ActivityShimmerOverlay>
 +            </span>
++          ) : (
++            respondingLabel
 +          )}
 +        </span>
          {backgroundWorktreeSetup ? (
            <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
          ) : null}
+@@ -486,23 +495,6 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
+   );
+ }
+ 
+-function CompactingLabel({ createdAt }: { createdAt: string | null }) {
+-  return (
+-    <span className="inline-flex items-center gap-1.5">
+-      <Minimize2Icon aria-hidden="true" className="size-3" />
+-      {createdAt ? (
+-        <span>
+-          <T>
+-            Compacting for <WorkingTimer createdAt={createdAt} />
+-          </T>
+-        </span>
+-      ) : (
+-        <T>Compacting…</T>
+-      )}
+-    </span>
+-  );
+-}
+-
+ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "thinking" }> }) {
+   const ctx = use(TimelineRowCtx);
+   const gt = useGT();
+diff --git a/apps/web/src/components/chat/timelineRowContext.ts b/apps/web/src/components/chat/timelineRowContext.ts
+index 8d9e95c4..d6a4626b 100644
+--- a/apps/web/src/components/chat/timelineRowContext.ts
++++ b/apps/web/src/components/chat/timelineRowContext.ts
+@@ -32,6 +32,7 @@ import { type MessagesTimelineRow, type WorkGroupScrollAnchor } from "./Messages
+ import { type TimestampFormat } from "@t3tools/contracts/settings";
+ import type { TurnItemDetailSource } from "../../state/queries";
+ import { type HandoffTimelineRun } from "./V2LifecycleRow";
++import type { RespondingOrbPreset } from "./RespondingIndicator";
+ 
+ /**
+  * Where an expanded row reads an item's detail and a command's output. The owner's rows read them
+@@ -116,6 +117,8 @@ export interface TimelineRowSharedState {
+ 
+ export interface TimelineRowActivityState {
+   isWorking: boolean;
++  /** Thinking Orbs preset matching what the thread is doing right now. */
++  orbPreset: RespondingOrbPreset;
+   isCompacting: boolean;
+   isRevertingCheckpoint: boolean;
+   awaitingUser: boolean;
 diff --git a/apps/web/src/components/chat/useChatTerminalActions.ts b/apps/web/src/components/chat/useChatTerminalActions.ts
 index 3970865c..57da1528 100644
 --- a/apps/web/src/components/chat/useChatTerminalActions.ts
@@ -4893,54 +5671,42 @@ index 80f5a53b..e8fd950d 100644
  
  function parseTokenColors(
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index d1bfa9a0..7a2b64e0 100644
+index d1bfa9a0..c0c0c371 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
-@@ -6,6 +6,9 @@ importers:
-   .:
-     configDependencies: {}
-     packageManagerDependencies:
-+      '@pnpm/exe':
-+        specifier: 12.26.0
-+        version: 12.26.0
-       pnpm:
-         specifier: 12.26.0
-         version: 12.26.0
-@@ -100,6 +103,11 @@ packages:
-     cpu: [x64]
-     os: [win32]
+@@ -1460,6 +1460,9 @@ importers:
+       '@tiptap/starter-kit':
+         specifier: ^3.31.3
+         version: 3.31.3
++      '@yogesharc/thinking-orbs':
++        specifier: 0.1.2
++        version: 0.1.2(react@19.3.0)
+       canvas-confetti:
+         specifier: 1.9.4
+         version: 1.9.4
+@@ -9240,6 +9243,14 @@ packages:
+     resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
+     engines: {node: '>=14.6'}
  
-+  '@pnpm/exe@12.26.0':
-+    resolution: {integrity: sha512-sDQpHj6oNTPfNOpGiYXmNSrHR8cTxgbe/erQW3DvUkuI0ewEJ6rcV/NHo8npMM6WM00aZl3svSlpSgWRFZGtNw==}
-+    engines: {node: '>=18'}
-+    hasBin: true
++  '@yogesharc/thinking-orbs@0.1.2':
++    resolution: {integrity: sha512-RBUdEBdcIQEx+qO5vxT4OuvCG4zcKetXmSdL8uSKiOWqQx499td7N+LVEGMeYZI59VXxNVI88PzoMcIFzmhWTw==}
++    peerDependencies:
++      react: '>=18'
++    peerDependenciesMeta:
++      react:
++        optional: true
 +
-   pnpm@12.26.0:
-     resolution: {integrity: sha512-W05eCOcD3LyL/gkedH0c9ws0Sdlto5E3sFDLSQTz6qTOPPnkX7CaMpCmTwPY6LNw+VuQ75qTf9APs5+DNINFqQ==}
-     engines: {node: '>=18'}
-@@ -155,6 +163,25 @@ snapshots:
-   '@pnpm/exe.win32-x64@12.26.0':
+   '@yuku-toolchain/darwin-arm64@0.29.0':
+     resolution: {integrity: sha512-/K9IaF2LUmB2czLZcWuq6qKnADbKddhHb5Bsxh2JUExPO+E7lAdRDoN4TwBUuwHMfgashiQcn9eH2DXWCZzRHw==}
+     cpu: [arm64]
+@@ -21574,6 +21585,10 @@ snapshots:
+ 
+   '@xmldom/xmldom@0.9.12': {}
+ 
++  '@yogesharc/thinking-orbs@0.1.2(react@19.3.0)':
++    optionalDependencies:
++      react: 19.3.0
++
+   '@yuku-toolchain/darwin-arm64@0.29.0':
      optional: true
  
-+  '@pnpm/exe@12.26.0':
-+    optionalDependencies:
-+      '@pnpm/exe.android-arm64': 12.26.0
-+      '@pnpm/exe.android-x64': 12.26.0
-+      '@pnpm/exe.darwin-arm64': 12.26.0
-+      '@pnpm/exe.darwin-x64': 12.26.0
-+      '@pnpm/exe.freebsd-x64': 12.26.0
-+      '@pnpm/exe.linux-arm64': 12.26.0
-+      '@pnpm/exe.linux-arm64-musl': 12.26.0
-+      '@pnpm/exe.linux-loong64': 12.26.0
-+      '@pnpm/exe.linux-ppc64': 12.26.0
-+      '@pnpm/exe.linux-riscv64': 12.26.0
-+      '@pnpm/exe.linux-s390x': 12.26.0
-+      '@pnpm/exe.linux-x64': 12.26.0
-+      '@pnpm/exe.linux-x64-musl': 12.26.0
-+      '@pnpm/exe.netbsd-x64': 12.26.0
-+      '@pnpm/exe.win32-arm64': 12.26.0
-+      '@pnpm/exe.win32-x64': 12.26.0
-+
-   pnpm@12.26.0:
-     optionalDependencies:
-       '@pnpm/exe.android-arm64': 12.26.0
