@@ -1675,7 +1675,7 @@ index 59efaba6..761d35ab 100644
          <PlayIcon className="size-4 fill-current" aria-hidden="true" />
        ) : isEditingQueuedMessage ? (
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index 8418036e..88ae1c23 100644
+index 8418036e..81847223 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 @@ -62,6 +62,8 @@ import { collectThreadFindRanges } from "./threadFindHighlights";
@@ -1687,15 +1687,18 @@ index 8418036e..88ae1c23 100644
  
  const environmentQuery = vi.hoisted(() => ({
    error: "Pull request not found" as string | null,
-@@ -759,6 +761,61 @@ describe("MessagesTimeline work rows", () => {
+@@ -759,6 +761,64 @@ describe("MessagesTimeline work rows", () => {
      await expect.element(work).toHaveAttribute("aria-expanded", "false");
    });
  
 +  it("shows the responding orb, a full-library spinner verb and the timer on the bottom row", async () => {
 +    setup();
-+    expect(SPINNER_VERBS).toHaveLength(198);
-+    expect(new Set(SPINNER_VERBS).size).toBe(198);
-+    expect(SPINNER_VERBS).toEqual(expect.arrayContaining(["Clauding", "Gitifying", "Spinning"]));
++    expect(SPINNER_VERBS).toHaveLength(196);
++    expect(new Set(SPINNER_VERBS).size).toBe(196);
++    expect(SPINNER_VERBS).toEqual(expect.arrayContaining(["Gitifying", "Flambéing", "Sautéing"]));
++    expect(SPINNER_VERBS).not.toContain("Clauding");
++    expect(SPINNER_VERBS).not.toContain("Spinning");
++    expect(SPINNER_VERBS.filter((verb) => /claud/i.test(verb))).toEqual([]);
 +
 +    const style = document.createElement("style");
 +    style.textContent = HEMATITE_THEME.css ?? "";
@@ -2149,10 +2152,10 @@ index 75c51d6a..8ca1d96b 100644
  }
 diff --git a/apps/web/src/components/chat/RespondingIndicator.tsx b/apps/web/src/components/chat/RespondingIndicator.tsx
 new file mode 100644
-index 00000000..447063fe
+index 00000000..a22ddbe1
 --- /dev/null
 +++ b/apps/web/src/components/chat/RespondingIndicator.tsx
-@@ -0,0 +1,323 @@
+@@ -0,0 +1,321 @@
 +import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 +import { Orb, type OrbLook } from "@yogesharc/thinking-orbs";
 +import { useEffect, useState } from "react";
@@ -2163,8 +2166,8 @@ index 00000000..447063fe
 +import { ActivityShimmerOverlay } from "./TimelineRowParts";
 +
 +/**
-+ * Every spinner verb listed at https://alxandrws.com/claude-code-spinner-words/
-+ * (all 198, including retired verbs and brand-flavoured ones).
++ * Spinner verbs from https://alxandrws.com/claude-code-spinner-words/ (retired verbs included),
++ * excluding Claude-based words and "Spinning".
 + */
 +export const SPINNER_VERBS = [
 +  "Accomplishing",
@@ -2194,7 +2197,6 @@ index 00000000..447063fe
 +  "Channeling",
 +  "Choreographing",
 +  "Churning",
-+  "Clauding",
 +  "Coalescing",
 +  "Cogitating",
 +  "Combobulating",
@@ -2329,7 +2331,6 @@ index 00000000..447063fe
 +  "Smooshing",
 +  "Sock-hopping",
 +  "Spelunking",
-+  "Spinning",
 +  "Sprouting",
 +  "Stewing",
 +  "Sublimating",
