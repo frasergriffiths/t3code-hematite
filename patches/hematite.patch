@@ -3888,11 +3888,74 @@ index 69af2b1a..b8ef1788 100644
              diffAvailable={false}
              filesAvailable={false}
              pullRequestAvailable={false}
+diff --git a/apps/web/src/components/pullRequest/ThreadPullRequestsPanel.browser.test.tsx b/apps/web/src/components/pullRequest/ThreadPullRequestsPanel.browser.test.tsx
+new file mode 100644
+index 00000000..bb1bfc1c
+--- /dev/null
++++ b/apps/web/src/components/pullRequest/ThreadPullRequestsPanel.browser.test.tsx
+@@ -0,0 +1,46 @@
++import { expect, it } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++
++import "~/index.css";
++
++import { render } from "../../../test/render";
++import { SharedTooltipProvider } from "../ui/shared-tooltip";
++import { LinkedItemsRepositoryCrumb, linkedItemsRepositoryUrl } from "./ThreadPullRequestsPanel";
++
++it("maps a linked pull request URL to its repository URL", () => {
++  expect(linkedItemsRepositoryUrl("https://github.com/vercel/next.js/pull/1")).toBe(
++    "https://github.com/vercel/next.js",
++  );
++  expect(linkedItemsRepositoryUrl(null)).toBeNull();
++});
++
++it("opens the linked items repository with a hover underline", async () => {
++  let opened = 0;
++  await using _screen = await render(
++    <SharedTooltipProvider>
++      <h2 className="text-sm font-medium text-muted-foreground sm:text-xs">
++        <LinkedItemsRepositoryCrumb
++          repository="Vercel/Next.js"
++          onOpen={() => {
++            opened += 1;
++          }}
++        />
++      </h2>
++    </SharedTooltipProvider>,
++  );
++
++  const repository = page.getByRole("button", { name: "Vercel/Next.js" });
++  await expect.element(repository).toBeVisible();
++  await userEvent.hover(repository);
++  expect(getComputedStyle(repository.element()).textDecorationLine).toContain("underline");
++
++  await userEvent.click(repository);
++  expect(opened).toBe(1);
++});
++
++it("renders plain text when the repository has no open handler", async () => {
++  await using _screen = await render(<LinkedItemsRepositoryCrumb repository="Vercel/Next.js" />);
++
++  await expect.element(page.getByText("Vercel/Next.js")).toBeVisible();
++  expect(page.getByRole("button", { name: "Vercel/Next.js" }).query()).toBeNull();
++});
 diff --git a/apps/web/src/components/pullRequest/ThreadPullRequestsPanel.tsx b/apps/web/src/components/pullRequest/ThreadPullRequestsPanel.tsx
-index 189633ee..7c50e53d 100644
+index 189633ee..6c61c67f 100644
 --- a/apps/web/src/components/pullRequest/ThreadPullRequestsPanel.tsx
 +++ b/apps/web/src/components/pullRequest/ThreadPullRequestsPanel.tsx
-@@ -51,6 +51,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
+@@ -35,8 +35,9 @@ import {
+ } from "lucide-react";
+ import { LegendList } from "@legendapp/list/react";
+ import { msg, T, useGT, useMessages, Var, select, plural, part, type Msg } from "gt-react";
+-import { memo, useState } from "react";
++import { memo, useState, type MouseEvent as ReactMouseEvent } from "react";
+ 
++import { useOpenLink } from "~/browser/useOpenLink";
+ import {
+   COMPOSER_PULL_REQUEST_DRAG_TYPE,
+   encodePullRequestDragPayload,
+@@ -51,6 +52,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
  import {
    linkedThreadPullRequestReference,
    sharedPullRequestSummaryAtom,
@@ -3900,7 +3963,7 @@ index 189633ee..7c50e53d 100644
    useSharedPullRequestSummary,
  } from "~/state/pullRequests";
  import { usePullRequestIntentPrefetch } from "./usePullRequestIntentPrefetch";
-@@ -84,6 +85,7 @@ import {
+@@ -84,6 +86,7 @@ import {
  } from "./pullRequestPresentation";
  import { PullRequestGlyph } from "./pullRequestIcons";
  import { linkedPullRequestRowDetails, pullRequestQuickActions } from "./pullRequestList.logic";
@@ -3908,7 +3971,71 @@ index 189633ee..7c50e53d 100644
  import {
    PullRequestSpeedActions,
    PullRequestSpeedModeContext,
-@@ -554,13 +556,16 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
+@@ -541,6 +544,63 @@ const linkedLiveStatusesAtom = Atom.family((key: string) => {
+   );
+ });
+ 
++export function linkedItemsRepositoryUrl(url: string | null): string | null {
++  if (url === null) return null;
++  return sourceControlClients.parseChangeRequestUrl(url)?.link.repositoryUrl ?? null;
++}
++
++export function LinkedItemsRepositoryCrumb({
++  repository,
++  onOpen,
++}: {
++  readonly repository: string;
++  readonly onOpen?: ((event: ReactMouseEvent<HTMLButtonElement>) => void) | undefined;
++}) {
++  const gt = useGT();
++  if (onOpen === undefined) {
++    return <span className="min-w-0 truncate font-medium text-muted-foreground">{repository}</span>;
++  }
++  return (
++    <SharedTooltipTrigger
++      render={
++        <button
++          type="button"
++          onClick={onOpen}
++          onAuxClick={(event) => {
++            if (event.button === 1) onOpen(event);
++          }}
++          className="min-w-0 cursor-pointer truncate text-left font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
++        >
++          {repository}
++        </button>
++      }
++      label={gt`Open ${{ repository }} repository`}
++    />
++  );
++}
++
++function LinkedItemsRepositoryLink({
++  repository,
++  repositoryUrl,
++  threadRef,
++}: {
++  readonly repository: string;
++  readonly repositoryUrl: string | null;
++  readonly threadRef: ScopedThreadRef;
++}) {
++  const openLink = useOpenLink(threadRef);
++  return (
++    <LinkedItemsRepositoryCrumb
++      repository={repository}
++      onOpen={
++        repositoryUrl === null
++          ? undefined
++          : (event) => void openLink(repositoryUrl, { event }).catch(console.error)
++      }
++    />
++  );
++}
++
+ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThreadRef }) {
+   const gt = useGT();
+   const resolve = useMessages();
+@@ -554,13 +614,20 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
    const linkCount = links.length;
    const showRepository = new Set(links.map((link) => `${link.host}/${link.repository}`)).size > 1;
    // Rows drop a lone repository, so name it once where keyboard and touch users can read it.
@@ -3929,10 +4056,14 @@ index 189633ee..7c50e53d 100644
 +    showRepository || firstLink === null
 +      ? null
 +      : pullRequestRepositoryDisplayName(firstLink, firstLinkSummary);
++  const sharedRepositoryUrl =
++    sharedRepository === null || firstLink === null
++      ? null
++      : linkedItemsRepositoryUrl(firstLink.url);
    const speedMode = usePullRequestSpeedMode();
    const openLinkDialog = () => openLinkPullRequestDialog(threadRef);
    const unlink = useAtomCommand(threadEnvironment.unlinkPullRequest, { reportFailure: true });
-@@ -714,6 +719,19 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
+@@ -714,6 +781,25 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
    return (
      <PullRequestSpeedModeContext value={speedMode}>
        <div className="flex h-full min-h-0 flex-col">
@@ -3942,7 +4073,13 @@ index 189633ee..7c50e53d 100644
 +            className="flex h-7 min-w-0 shrink-0 items-center justify-between gap-2 px-4"
 +          >
 +            <h2 className="flex min-w-0 flex-1 items-center gap-1 text-sm font-medium text-muted-foreground sm:text-xs">
-+              {sharedRepository !== null ? <MiddleTruncate value={sharedRepository} /> : null}
++              {sharedRepository !== null ? (
++                <LinkedItemsRepositoryLink
++                  repository={sharedRepository}
++                  repositoryUrl={sharedRepositoryUrl}
++                  threadRef={threadRef}
++                />
++              ) : null}
 +            </h2>
 +            {sortMenu !== null ? (
 +              <div className="flex h-7 shrink-0 items-center justify-end gap-2">{sortMenu}</div>
@@ -3952,7 +4089,7 @@ index 189633ee..7c50e53d 100644
          {/* Threads that run a stack or a sweep link hundreds of pull requests; only the rows in
            view are mounted. */}
          <LegendList<PullRequestListLine>
-@@ -735,36 +753,15 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
+@@ -735,36 +821,15 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
                    />
                  </section>
                  {linkCount > 0 ? (
