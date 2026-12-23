@@ -756,7 +756,7 @@ index f9217bca..c5a198fc 100644
    const entering = new Map<HTMLElement, { animation: Animation; travel: number }>();
    const exiting = new Map<HTMLElement, Animation>();
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 60144750..827a6dd5 100644
+index 60144750..4b9d6f56 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -47,7 +47,7 @@ import {
@@ -1122,10 +1122,12 @@ index 60144750..827a6dd5 100644
                      },
                    ]
                  : []),
-@@ -3127,6 +3236,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3126,7 +3235,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             [
                {
                  id: "delete",
-                 label: gt`Delete (${{ count }})`,
+-                label: gt`Delete (${{ count }})`,
++                label: confirmThreadDelete ? gt`Delete (${{ count }})…` : gt`Delete (${{ count }})`,
 +                icon: "trash",
                  destructive: true,
                  disabled: !canOperateThreads(selectedThreads),
@@ -4433,10 +4435,18 @@ index c66671fc..1d9dc42c 100644
  }
  
 diff --git a/apps/web/src/components/threadActionMenu.logic.test.ts b/apps/web/src/components/threadActionMenu.logic.test.ts
-index 671dac30..45daa0b0 100644
+index 671dac30..b65c7c42 100644
 --- a/apps/web/src/components/threadActionMenu.logic.test.ts
 +++ b/apps/web/src/components/threadActionMenu.logic.test.ts
-@@ -114,4 +114,70 @@ describe("buildSidebarThreadMenuItems", () => {
+@@ -19,6 +19,7 @@ const baseState: ThreadActionMenuState = {
+   isRegeneratingTitle: false,
+   isRunning: false,
+   hasCompletedRun: true,
++  confirmsDelete: false,
+   supports: {
+     settlement: true,
+     autoSettleOptOut: true,
+@@ -114,4 +115,88 @@ describe("buildSidebarThreadMenuItems", () => {
        "delete",
      ]);
    });
@@ -4457,6 +4467,7 @@ index 671dac30..45daa0b0 100644
 +    const header = buildThreadActionMenuItems({
 +      ...baseState,
 +      branch: "main",
++      confirmsDelete: true,
 +      canFind: true,
 +      canPopout: true,
 +      isPoppedOut: false,
@@ -4506,11 +4517,46 @@ index 671dac30..45daa0b0 100644
 +    expect(sidebarIcons.get("organize")).toBe("folder-tree");
 +    expect(sidebarIcons.get("hand-off")).toBe("monitor-up");
 +  });
++
++  it.each([false, true])(
++    "uses the same Delete label in both thread menus (confirmsDelete: %s)",
++    (confirmsDelete) => {
++      const state = {
++        ...baseState,
++        grouped: false,
++        confirmsDelete,
++      };
++      const sidebar = buildSidebarThreadMenuItems(state);
++      const header = buildThreadActionMenuItems(state);
++      const deleteLabel = (items: ReadonlyArray<ContextMenuItem>) =>
++        items.find((item) => item.id === "delete")?.label;
++      expect(deleteLabel(header)).toBe(confirmsDelete ? "Delete…" : "Delete");
++      expect(deleteLabel(sidebar)).toBe(deleteLabel(header));
++    },
++  );
  });
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
-index 67aee61e..56030068 100644
+index 67aee61e..dfef52c9 100644
 --- a/apps/web/src/components/threadActionMenu.logic.ts
 +++ b/apps/web/src/components/threadActionMenu.logic.ts
+@@ -140,6 +140,8 @@ export interface ThreadActionMenuState {
+   readonly canMoveWorkspace?: boolean;
+   /** A No project thread with its own folder, on a server that can promote it. */
+   readonly canTurnIntoProject?: boolean;
++  /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
++  readonly confirmsDelete: boolean;
+   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
+   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
+ }
+@@ -153,8 +155,6 @@ export type SidebarThreadMenuState = Omit<
+   "canFind" | "autoSettleEnabled" | "groups" | "supports"
+ > & {
+   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
+-  /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
+-  readonly confirmsDelete: boolean;
+ };
+ 
+ /**
 @@ -365,9 +365,10 @@ function lockForReadOnly(
  }
  
@@ -4694,6 +4740,17 @@ index 67aee61e..56030068 100644
        },
      ],
    ]);
+@@ -702,7 +736,9 @@ export function buildThreadActionMenuItems(
+     },
+     {
+       id: "delete",
+-      label: resolve(msg({ context: "verb, delete the thread" })`Delete`),
++      label: state.confirmsDelete
++        ? resolve(msg({ context: "verb, delete the thread" })`Delete…`)
++        : resolve(msg({ context: "verb, delete the thread" })`Delete`),
+       destructive: true,
+       icon: "trash",
+     },
 diff --git a/apps/web/src/components/ui/sidebar.tsx b/apps/web/src/components/ui/sidebar.tsx
 index b29b15f7..b82c3000 100644
 --- a/apps/web/src/components/ui/sidebar.tsx
@@ -5114,6 +5171,18 @@ index a37c0123..f702f1fb 100644
  
  export function useHiddenNavigationEntries() {
    return useLocalStorage(
+diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
+index 96743021..1216edd3 100644
+--- a/apps/web/src/hooks/useThreadActionMenu.ts
++++ b/apps/web/src/hooks/useThreadActionMenu.ts
+@@ -168,6 +168,7 @@ export function useThreadActionMenu(input: {
+         isRegeneratingTitle,
+         isRunning: !threadRuntimeCanArchive(thread.runtime),
+         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
++        confirmsDelete: confirmThreadDelete,
+         supports,
+         snoozePresets,
+         canShareWithGuest,
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
 index 9d97520b..bd1f3436 100644
 --- a/apps/web/src/index.css
