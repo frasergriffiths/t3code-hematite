@@ -621,6 +621,51 @@ index c56e37ff..05050846 100644
          {props.layoutControls}
          {ownsDesktopTitleBar && !props.layoutControls ? (
            <span aria-hidden className="hidden w-24 shrink-0 wco:block" />
+diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
+index 4aa0cdfd..1b4f6817 100644
+--- a/apps/web/src/components/Sidebar.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.browser.test.tsx
+@@ -60,6 +60,7 @@ import type { Project } from "../types";
+ import Sidebar from "./Sidebar";
+ import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
+ import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
++import { RespondingStatus, SPINNER_VERBS } from "./chat/RespondingIndicator";
+ import { SharedTooltipProvider } from "./ui/shared-tooltip";
+ import { SidebarProvider } from "./ui/sidebar";
+ 
+@@ -1410,6 +1411,14 @@ describe("sidebar thread card layout", () => {
+         expect(statusLine, "working: line holding the status").toBe(
+           timeLine === "top" ? 0 : timeLine === "bottom" ? lines.length - 1 : 1,
+         );
++        const status = working?.parentElement?.parentElement ?? null;
++        expect(status?.classList.contains("text-info-foreground")).toBe(false);
++        const orb = status?.querySelector<SVGSVGElement>('svg[aria-hidden="true"]') ?? null;
++        expect(orb?.classList.contains("text-foreground")).toBe(true);
++        await vi.waitFor(() => {
++          expect(orb?.querySelectorAll("circle").length ?? 0).toBeGreaterThan(0);
++        });
++        expect(SPINNER_VERBS.some((verb) => status?.textContent?.includes(`${verb}…`))).toBe(true);
+       }
+       // The environment shows wherever the layout places it, as on main, even with one machine.
+       const resolved = resolveSidebarRowLayout(layout);
+@@ -1429,6 +1438,17 @@ describe("sidebar thread card layout", () => {
+     }
+   });
+ 
++  it("renders a spinner-only responding status for compact sidebar sections", async () => {
++    await using screen = await render(<RespondingStatus spinnerOnly />);
++    const orb = screen.container.querySelector<SVGSVGElement>('svg[aria-hidden="true"]');
++    expect(orb).not.toBeNull();
++    expect(orb?.classList.contains("text-foreground")).toBe(true);
++    await vi.waitFor(() => {
++      expect(orb?.querySelectorAll("circle").length ?? 0).toBeGreaterThan(0);
++    });
++    expect(screen.container.textContent).toBe("");
++  });
++
+   it("shows the running subagents badge on a Working thread with no pending background tasks", async () => {
+     await using _viewport = await useDesktopViewport();
+     using stack = new DisposableStack();
 diff --git a/apps/web/src/components/Sidebar.logic.ts b/apps/web/src/components/Sidebar.logic.ts
 index c85e0d16..203d9f6c 100644
 --- a/apps/web/src/components/Sidebar.logic.ts
@@ -2173,10 +2218,10 @@ index 75c51d6a..8ca1d96b 100644
  }
 diff --git a/apps/web/src/components/chat/RespondingIndicator.tsx b/apps/web/src/components/chat/RespondingIndicator.tsx
 new file mode 100644
-index 00000000..8eea4427
+index 00000000..10f95ee2
 --- /dev/null
 +++ b/apps/web/src/components/chat/RespondingIndicator.tsx
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,279 @@
 +import { Orb } from "@yogesharc/thinking-orbs";
 +import { useEffect, useState } from "react";
 +
@@ -2405,9 +2450,11 @@ index 00000000..8eea4427
 +/** A shimmering rotating verb for the active response row. */
 +export function SpinnerVerb({
 +  active = true,
++  shimmer = true,
 +  className,
 +}: {
 +  readonly active?: boolean;
++  readonly shimmer?: boolean;
 +  readonly className?: string;
 +}) {
 +  const verb = useSpinnerVerb(active);
@@ -2416,10 +2463,10 @@ index 00000000..8eea4427
 +    <span
 +      aria-hidden
 +      className={cn("relative inline-block min-w-0 align-bottom whitespace-nowrap", className)}
-+      ref={observeVisibleAnimation}
++      ref={shimmer ? observeVisibleAnimation : undefined}
 +    >
 +      <span className="relative z-0">{text}</span>
-+      <ActivityShimmerOverlay>{text}</ActivityShimmerOverlay>
++      {shimmer ? <ActivityShimmerOverlay>{text}</ActivityShimmerOverlay> : null}
 +    </span>
 +  );
 +}
@@ -2433,6 +2480,26 @@ index 00000000..8eea4427
 +  readonly className?: string;
 +}) {
 +  return <Orb state="working" className={cn("shrink-0 text-foreground", className)} size={size} />;
++}
++
++/** Compact responding status: full shows the orb and a spinner verb; spinnerOnly keeps just the orb. */
++export function RespondingStatus({
++  spinnerOnly = false,
++  size = 14,
++  className,
++}: {
++  readonly spinnerOnly?: boolean;
++  readonly size?: number;
++  readonly className?: string;
++}) {
++  return (
++    <span
++      className={cn("inline-flex min-w-0 items-center gap-1.5 text-muted-foreground", className)}
++    >
++      <RespondingOrb size={size} />
++      {spinnerOnly ? null : <SpinnerVerb shimmer={false} />}
++    </span>
++  );
 +}
 diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
 index d4c5c1c3..fa570756 100644
@@ -4394,11 +4461,82 @@ index a98b2330..b028d4b4 100644
        <SidebarThreadUndoNotice />
        <SidebarUpdatePill />
        <SidebarHostPressureWarning />
+diff --git a/apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx b/apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
+index 1359eec4..581043b6 100644
+--- a/apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
++++ b/apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx
+@@ -13,6 +13,7 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
+ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+ import { useUiStateStore } from "../../uiStateStore";
+ import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
++import { RespondingStatus } from "../chat/RespondingIndicator";
+ import { ProjectFavicon } from "../ProjectFavicon";
+ import { Button } from "../ui/button";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+@@ -171,9 +172,16 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
+           />
+         ) : null}
+         {dot ? (
+-          <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
+-            <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
+-          </span>
++          dot === "working" ? (
++            <span className="inline-flex shrink-0 items-center">
++              <RespondingStatus spinnerOnly />
++              <span className="sr-only">{m(FOLDER_DOT_LABEL.working)}</span>
++            </span>
++          ) : (
++            <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
++              <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
++            </span>
++          )
+         ) : null}
+         {/* Widens to the new-thread button while it shows; empty, it also gives back its flex gap. */}
+         <span
+diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+index 2d8e2534..f97c5677 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+@@ -59,6 +59,7 @@ import {
+   TopStatusIcon,
+   resolveThreadStatusPresentation,
+ } from "./SidebarThreadRow";
++import { RespondingStatus } from "../chat/RespondingIndicator";
+ import { Button } from "../ui/button";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+@@ -440,10 +441,14 @@ export function SidebarThreadGroup(props: {
+         >
+           {status ? (
+             <>
+-              <TopStatusIcon
+-                icon={status.icon}
+-                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
+-              />
++              {status.icon === "working" ? (
++                <RespondingStatus spinnerOnly />
++              ) : (
++                <TopStatusIcon
++                  icon={status.icon}
++                  className={status.icon === "waiting" ? "text-info-foreground" : status.className}
++                />
++              )}
+               <span className="sr-only">{status.label}</span>
+             </>
+           ) : (
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index bf8c8f56..e216774d 100644
+index bf8c8f56..a4a5dc3c 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-@@ -593,8 +593,8 @@ type SortableThreadRowBag = Pick<
+@@ -3,6 +3,7 @@ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+ import { useAtomMount, useAtomValue } from "@effect/atom-react";
+ import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
+ import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
++import { RespondingStatus } from "../chat/RespondingIndicator";
+ import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
+ import { discardComposerDraft } from "../../lib/discardComposerDraft";
+ import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
+@@ -593,8 +594,8 @@ type SortableThreadRowBag = Pick<
    "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
  >;
  
@@ -4409,6 +4547,69 @@ index bf8c8f56..e216774d 100644
  
  /** A card's height in rem, from the lines it shows; summed in px at the 16px default. */
  export function sidebarCardHeightRem(input: {
+@@ -750,7 +751,7 @@ export function resolveThreadStatusPresentation(
+               ? gt({ context: "thread status: working on a goal" })`Goal`
+               : gt({ context: "thread status" })`Working`,
+         icon: "working" as const,
+-        className: "text-info-foreground",
++        className: "text-muted-foreground",
+       }
+     : input.status === "waiting"
+       ? {
+@@ -860,6 +861,19 @@ export function ThreadTopStatusLabel(props: {
+       : status === "waiting"
+         ? (thread.latestRun?.completedAt ?? null)
+         : null;
++  if (topStatus.icon === "working") {
++    return (
++      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs">
++        <span className="sr-only">{topStatus.label}</span>
++        <RespondingStatus />
++        {durationStart !== null ? (
++          <span aria-hidden className="shrink-0 text-secondary-label tabular-nums">
++            · <WorkingDuration environmentId={thread.environmentId} startedAt={durationStart} />
++          </span>
++        ) : null}
++      </span>
++    );
++  }
+   return (
+     <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
+       <TopStatusIcon icon={topStatus.icon} />
+@@ -2054,16 +2068,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                     </span>
+                   ) : (inFolder || isWokeStatus) && topStatus ? (
+                     // Folder rows have no status line, so the status takes the time slot.
+-                    // Outline rows keep the room for the title and show the icon alone.
+-                    <span
+-                      className={cn(
+-                        "inline-flex items-center gap-1 text-xs font-medium",
+-                        topStatus.className,
+-                      )}
+-                    >
+-                      <TopStatusIcon icon={topStatus.icon} />
+-                      {outline ? null : topStatus.label}
+-                    </span>
++                    // Outline rows keep the room for the title and show the orb alone.
++                    topStatus.icon === "working" ? (
++                      <span className="inline-flex items-center gap-1.5 text-xs">
++                        <span className="sr-only">{topStatus.label}</span>
++                        <RespondingStatus spinnerOnly={outline} />
++                      </span>
++                    ) : (
++                      <span
++                        className={cn(
++                          "inline-flex items-center gap-1 text-xs font-medium",
++                          topStatus.className,
++                        )}
++                      >
++                        <TopStatusIcon icon={topStatus.icon} />
++                        {outline ? null : topStatus.label}
++                      </span>
++                    )
+                   ) : outline ? null : (
+                     <span className="text-xs">
+                       <RelativeTimeLabel
 diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
 index c66671fc..1d9dc42c 100644
 --- a/apps/web/src/components/sidebar/mainAppLocation.ts
