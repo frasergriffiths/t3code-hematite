@@ -76,7 +76,7 @@ Select `t3code-src/apps/web/dist` in **View → Use Custom Frontend…**. For li
 
 | Path | Purpose |
 | --- | --- |
-| `patches/hematite.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (65 files across web, shared, contracts and the lockfile: layout, theme, sidebar, terminal, settled sound, right-panel card states, pull request detail header, context-menu icons, responding orb, spinner verbs, syntax mapping and tests) |
+| `patches/hematite.patch` | Unified diff against tag `v0.1.18-nightly.20261222.6614` (66 files across web, shared, contracts and the lockfile: layout, theme, sidebar, terminal, settled sound, right-panel card states, pull request detail header, context-menu icons, responding orb, spinner verbs, syntax mapping and tests) |
 | `install.sh` | Clone, patch, build and print the frontend folder |
 | `docs/screenshot.png` | Hero screenshot of the custom frontend |
 | `docs/screenshots/` | Additional screenshots: main chat, side-panel terminal, Files, Pull requests and Settings |
